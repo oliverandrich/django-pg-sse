@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+from collections.abc import AsyncGenerator
 from typing import Any
 from unittest import mock
 
@@ -8,7 +9,7 @@ from django.contrib.auth.models import User
 from django.db import connection
 from django.http import HttpRequest
 from django.test import AsyncClient, RequestFactory, SimpleTestCase, override_settings
-from psycopg import sql
+from psycopg import AsyncConnection, sql
 
 from django_pg_sse import hub as hub_module
 from django_pg_sse.messages import digest
@@ -219,7 +220,7 @@ class LeaveTest(PresenceTestCase):
         connect = pool.connection
 
         @contextlib.asynccontextmanager
-        async def cancelled_after_commit():
+        async def cancelled_after_commit() -> AsyncGenerator[AsyncConnection[Any]]:
             async with connect() as conn:
                 yield conn
             raise asyncio.CancelledError
@@ -293,7 +294,7 @@ class LeaveTest(PresenceTestCase):
         await hub_module.get_hub().stop()
         # The stream closes after its hub stopped, as at loop shutdown.
         await tracker.stream_closed_receiver(sender=StreamInfo, stream=info)
-        self.assertNotIn(asyncio.get_running_loop(), hub_module._hubs)  # pyright: ignore[reportPrivateUsage]
+        self.assertNotIn(asyncio.get_running_loop(), hub_module._hubs)
 
 
 class UpdateTest(PresenceTestCase):

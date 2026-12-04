@@ -6,7 +6,7 @@ import logging
 import os
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
-from typing import Any, overload
+from typing import Any, LiteralString, overload
 
 import psycopg
 from django.db import DEFAULT_DB_ALIAS, connections
@@ -457,10 +457,9 @@ def _stored() -> sql.Composed:
     return sql.SQL(query).format(_table())
 
 
-def _select(condition: str) -> sql.Composed:
-    # condition is a literal from this package, never user input.
+def _select(condition: LiteralString) -> sql.Composed:
     query = f"SELECT {MESSAGE_COLUMNS} FROM {{}} " + condition
-    return sql.SQL(query).format(_table())  # pyright: ignore[reportArgumentType]
+    return sql.SQL(query).format(_table())
 
 
 _hubs: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Hub] = weakref.WeakKeyDictionary()

@@ -7,7 +7,7 @@ import signal
 import subprocess
 import threading
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, LiteralString
 from unittest import mock
 
 import psycopg
@@ -155,7 +155,7 @@ class StreamTest(StreamTestCase):
     async def test_an_unexpected_error_restarts_the_listener(self):
         stream = await self.open_stream("public:news")
         hub = hub_module.get_hub()
-        receive = hub._receive  # pyright: ignore[reportPrivateUsage]
+        receive = hub._receive
         failed: list[str] = []
 
         async def fail_once(payloads: list[str]) -> None:
@@ -233,7 +233,7 @@ class StreamTest(StreamTestCase):
 
     async def test_a_closed_connection_reconnects(self):
         # A stream may outlive Hub.stop(), as at loop shutdown.
-        hub_connection = hub_module._Connection()  # pyright: ignore[reportPrivateUsage]
+        hub_connection = hub_module._Connection()
         try:
             await hub_connection.fetch(sql.SQL("SELECT 1"), [])
             assert hub_connection.connection is not None
@@ -266,7 +266,7 @@ class StreamTest(StreamTestCase):
         hub = hub_module.Hub()
         hub.last_id = event.id + 1000
         try:
-            await hub._catch_up()  # pyright: ignore[reportPrivateUsage]
+            await hub._catch_up()
         finally:
             await hub.stop()
         self.assertEqual(hub.last_id, event.id)
@@ -576,9 +576,9 @@ class CloseStreamsTest(StreamTestCase):
             queue = hub.subscribe(["public:news"], owner)
         try:
             (close_topic,) = owner.close_topics
-            hub._deliver(messages.Message(1, close_topic, "", ""))  # pyright: ignore[reportPrivateUsage]
+            hub._deliver(messages.Message(1, close_topic, "", ""))
             for event_id in range(2, 6):
-                hub._deliver(messages.Message(event_id, "public:news", "", "<p>x</p>"))  # pyright: ignore[reportPrivateUsage]
+                hub._deliver(messages.Message(event_id, "public:news", "", "<p>x</p>"))
             self.assertEqual([queue.get_nowait() for _ in range(queue.qsize())], [messages.Signal.REVOKED])
         finally:
             await hub.stop()
@@ -628,7 +628,7 @@ class CloseStreamsTest(StreamTestCase):
         try:
             with mock.patch.object(hub, "_listen", mock.AsyncMock()):
                 queue = hub.subscribe(["public:news"], messages.Owner.of(user=str(ada.pk), session=None))
-            await hub._receive([messages.notify_payload(close.id, close.topic)])  # pyright: ignore[reportPrivateUsage]
+            await hub._receive([messages.notify_payload(close.id, close.topic)])
         finally:
             await hub.stop()
         self.assertTrue(queue.empty())
@@ -645,7 +645,7 @@ class ReceiveTest(SimpleTestCase):
         rows = [(1, "public:news", "", "one"), (2, "public:other", "", None), (3, "public:news", "", "three")]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=rows)) as fetch:
             # The unread id 2 lies between the two; last_id must not pass 3 before it is delivered.
-            await hub._receive(["1:public:news", "2:public:other", "3:public:news"])  # pyright: ignore[reportPrivateUsage]
+            await hub._receive(["1:public:news", "2:public:other", "3:public:news"])
         fetch.assert_awaited_once_with(mock.ANY, [["public:news"], [1, 2, 3]])
         self.assertEqual([queue.get_nowait(), queue.get_nowait()], [one, three])
         self.assertEqual(hub.last_id, 3)
@@ -670,7 +670,7 @@ class ReceiveTest(SimpleTestCase):
 
         with mock.patch.object(hub.live, "fetch", fetch):
             payloads = ["1:public:news", f"2:{close_topic}", "3:public:other"]
-            await hub._receive(payloads)  # pyright: ignore[reportPrivateUsage]
+            await hub._receive(payloads)
         # The close ends the late queue, so event 3 never reaches it.
         self.assertEqual([late[0].get_nowait()], [messages.Signal.REVOKED])
         self.assertEqual(hub.last_id, 3)
@@ -682,7 +682,7 @@ class ReceiveTest(SimpleTestCase):
             queue = hub.subscribe(["public:news"], messages.Owner.of(user="7", session=None))
         close_topic = messages.Owner.of(user="7", session=None).close_topics[0]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=[])) as fetch:
-            await hub._receive(["1:public:news", f"2:{close_topic}"])  # pyright: ignore[reportPrivateUsage]
+            await hub._receive(["1:public:news", f"2:{close_topic}"])
         fetch.assert_awaited_once()
         self.assertTrue(queue.empty())
         self.assertIsNone(hub.last_id)
@@ -694,7 +694,7 @@ class ReceiveTest(SimpleTestCase):
             queue = hub.subscribe(["public:news"], owner)
         rows = [(5, owner.close_topics[0], "", "")]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=rows)) as fetch:
-            await hub._receive([messages.notify_payload(5, owner.close_topics[0])])  # pyright: ignore[reportPrivateUsage]
+            await hub._receive([messages.notify_payload(5, owner.close_topics[0])])
         fetch.assert_awaited_once()
         self.assertIs(queue.get_nowait(), messages.Signal.REVOKED)
 
@@ -746,7 +746,7 @@ class HubRobustnessTest(StreamTestCase):
         hub = hub_module.Hub()
         hub.last_id = unread.id - 1
         try:
-            await hub._catch_up()  # pyright: ignore[reportPrivateUsage]
+            await hub._catch_up()
         finally:
             await hub.stop()
         self.assertEqual(hub.last_id, unread.id)
@@ -783,7 +783,7 @@ class HubRobustnessTest(StreamTestCase):
             await hub.stop()
 
     async def test_a_failed_connect_is_not_retried(self):
-        hub_connection = hub_module._Connection()  # pyright: ignore[reportPrivateUsage]
+        hub_connection = hub_module._Connection()
         refused = psycopg.OperationalError("refused")
         with mock.patch.object(hub_module, "_connect", side_effect=refused) as connect:
             with self.assertRaises(psycopg.OperationalError):
@@ -806,7 +806,7 @@ class HubRobustnessTest(StreamTestCase):
 
     @override_settings(PG_SSE={"QUERY_TIMEOUT": 0.5})
     async def test_a_silent_live_connection_gives_up_and_reconnects(self):
-        hub_connection = hub_module._Connection()  # pyright: ignore[reportPrivateUsage]
+        hub_connection = hub_module._Connection()
         try:
             ((pid,),) = await hub_connection.fetch(sql.SQL("SELECT pg_backend_pid()"), [])
             async with self.stopped_backend(pid):
@@ -830,7 +830,7 @@ class HubRobustnessTest(StreamTestCase):
     async def test_a_hanging_pool_check_gives_up(self):
         # Another half-open idle connection would hold pool.check() before the retry.
         hub = hub_module.Hub()
-        fetch = hub_module._fetch  # pyright: ignore[reportPrivateUsage]
+        fetch = hub_module._fetch
         failed: list[bool] = []
 
         async def lose_the_connection_once(conn: Any, query: Any, params: list[Any]) -> list[tuple[Any, ...]]:
@@ -842,7 +842,7 @@ class HubRobustnessTest(StreamTestCase):
 
         try:
             await hub.streams.fetch(sql.SQL("SELECT 1"), [])
-            pool = await hub.streams._open()  # pyright: ignore[reportPrivateUsage]
+            pool = await hub.streams._open()
 
             async def hang() -> None:
                 await asyncio.sleep(60)
@@ -856,7 +856,7 @@ class HubRobustnessTest(StreamTestCase):
 
     @override_settings(PG_SSE={"QUERY_TIMEOUT": 0.2})
     async def test_a_slow_query_on_a_healthy_server_is_not_retried(self):
-        hub_connection = hub_module._Connection()  # pyright: ignore[reportPrivateUsage]
+        hub_connection = hub_module._Connection()
         try:
             with self.assertRaises(psycopg.OperationalError):
                 await asyncio.wait_for(hub_connection.fetch(sql.SQL("SELECT pg_sleep(2)"), []), 10)
@@ -947,7 +947,7 @@ class AsyncPublishTest(StreamTestCase):
 
     async def test_closing_an_anonymous_user_is_refused(self):
         with self.assertRaises(ValueError):
-            await publish.aclose_streams(user=AnonymousUser())  # pyright: ignore[reportArgumentType]
+            await publish.aclose_streams(user=AnonymousUser())  # ty: ignore[invalid-argument-type]
 
     async def test_the_async_variants_check_their_arguments(self):
         with self.assertRaises(ValueError):
@@ -1236,12 +1236,12 @@ class HubDatabaseAliasTest(StreamTestCase):
 
         with mock.patch.object(hub_module, "_connect", connect_to_postgres):
             with self.assertLogs(hub_module.logger, "ERROR"):
-                self.assertTrue(await hub_module._verify_database())  # pyright: ignore[reportPrivateUsage]
+                self.assertTrue(await hub_module._verify_database())
 
     @override_settings(PG_SSE={"DATABASE": "direct"})
     async def test_a_hub_on_the_same_database_logs_nothing(self):
         with self.assertNoLogs(hub_module.logger, "WARNING"):
-            self.assertTrue(await hub_module._verify_database())  # pyright: ignore[reportPrivateUsage]
+            self.assertTrue(await hub_module._verify_database())
 
     @override_settings(PG_SSE={"DATABASE": "direct", "QUERY_TIMEOUT": 0.2})
     async def test_a_comparison_that_cannot_finish_reports_it(self):
@@ -1250,7 +1250,7 @@ class HubDatabaseAliasTest(StreamTestCase):
             raise AssertionError
 
         with mock.patch.object(hub_module, "_connect", hang), self.assertLogs(hub_module.logger, "WARNING"):
-            compared = await asyncio.wait_for(hub_module._verify_database(), 5)  # pyright: ignore[reportPrivateUsage]
+            compared = await asyncio.wait_for(hub_module._verify_database(), 5)
         self.assertFalse(compared)
 
     @override_settings(PG_SSE={"DATABASE": "direct"})
@@ -1268,9 +1268,9 @@ class HubDatabaseAliasTest(StreamTestCase):
 class HubConnectionOptionsTest(TransactionTestCase):
     databases = {"default", "direct"}
 
-    def run_sql(self, statement: str) -> None:
+    def run_sql(self, statement: LiteralString) -> None:
         with connection.cursor() as cursor:
-            cursor.execute(sql.SQL(statement).format(sql.Identifier(ROLE)))  # pyright: ignore[reportArgumentType]
+            cursor.execute(sql.SQL(statement).format(sql.Identifier(ROLE)))
 
     async def test_hub_connections_take_the_libpq_options(self):
         options = {**connection.settings_dict["OPTIONS"], "application_name": "pg-sse-test"}

@@ -61,7 +61,7 @@ def outside_request_thread() -> contextvars.Context:
     """A copy of the current context in which sync_to_async() leaves the request's thread."""
     context = contextvars.copy_context()
     # The ASGI handler's ThreadSensitiveContext binds sync code to the request's thread.
-    context.run(SyncToAsync.thread_sensitive_context.set, None)  # pyright: ignore[reportArgumentType]
+    context.run(SyncToAsync.thread_sensitive_context.set, None)  # ty: ignore[invalid-argument-type]
     return context
 
 

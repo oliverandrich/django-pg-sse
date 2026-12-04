@@ -6,7 +6,7 @@ Changes for one topic and identity hold an advisory lock, so two workers never b
 
 import asyncio
 import logging
-from typing import Any, Literal, cast
+from typing import Any, Literal, LiteralString, cast
 
 from asgiref.sync import sync_to_async
 from django.db.models import BooleanField
@@ -259,9 +259,8 @@ async def _report(changes: Changes, kind: Literal["joined", "left", "updated"]) 
         await signals.asend(presence_changed, Presence, topic=topic, **named)
 
 
-def _query(text: str) -> sql.Composed:
-    # text is a literal from this module, never user input.
-    return sql.SQL(text).format(sql.Identifier(PresenceEntry._meta.db_table))  # pyright: ignore[reportArgumentType]
+def _query(text: LiteralString) -> sql.Composed:
+    return sql.SQL(text).format(sql.Identifier(PresenceEntry._meta.db_table))
 
 
 _CLOSE = _query("UPDATE {} SET closed_at = now() WHERE stream = ANY(%s) AND closed_at IS NULL RETURNING id")

@@ -15,8 +15,7 @@ def check_presence_topics(app_configs: Sequence[AppConfig] | None, **kwargs: Any
     value = conf.get("PRESENCE_TOPICS")
     # A plain string would match its characters one by one.
     if isinstance(value, list | tuple):
-        prefixes: list[Any] | tuple[Any, ...] = value  # pyright: ignore[reportUnknownVariableType]
-        if all(isinstance(prefix, str) for prefix in prefixes):
+        if all(isinstance(prefix, str) for prefix in value):
             return []
     return [Error(f'PG_SSE["PRESENCE_TOPICS"] must be a list of topic prefixes, not {value!r}.', id="pg_sse.E006")]
 

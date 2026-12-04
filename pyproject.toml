@@ -46,6 +46,7 @@ dev = [
     "pytest-randomly>=3.15.0",
     "pytest-timeout>=2.3.1",
     "pytest>=8.3.3",
+    "ty>=1.1.0",
 ]
 
 [build-system]
@@ -60,19 +61,10 @@ source = "vcs"
 [tool.hatch.build.targets.sdist]
 exclude = ["AGENTS.md", "CLAUDE.md"]
 
-# basedpyright (also read by pyright)
-[tool.pyright]
-pythonVersion = "3.12"
-typeCheckingMode = "strict"
-venvPath = "."
-venv = ".venv"
-include = ["src", "tests"]
-reportPrivateUsage = "warning"
-# strict leaves this at "none", so suppressions outlive the upstream bug they
-# were added for. Fail instead, and they get removed when they stop applying.
-reportUnnecessaryTypeIgnoreComment = "error"
-# strict leaves this at "none" too, so deprecated APIs and overloads pass unnoticed.
-reportDeprecated = "error"
+# ty
+[tool.ty.terminal]
+# deprecated and unused-ignore-comment are warnings, and a warning alone exits 0.
+error-on-warning = true
 
 # Ruff
 [tool.ruff]
@@ -85,6 +77,7 @@ exclude = ["**/migrations/*"]
 [tool.ruff.lint]
 select = [
     "A",   # flake8-builtins
+    "ANN", # flake8-annotations: ty accepts any argument for an unannotated parameter
     "ARG", # flake8-unused-arguments
     "B",   # flake8-bugbear
     "C4",  # flake8-comprehensions
@@ -102,6 +95,8 @@ select = [
 ignore = [
     # Allow boolean positional values in function calls, like `dict.get(... True)`
     "FBT003",
+    # Any is deliberate where it appears, e.g. the **kwargs of a system check
+    "ANN401",
 ]
 
 [tool.ruff.lint.isort]
@@ -111,7 +106,7 @@ known-first-party = ["django_pg_sse"]
 ban-relative-imports = "all"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*" = ["ARG001", "ARG002", "FBT001"]
+"tests/**/*" = ["ARG001", "ARG002", "FBT001", "ANN201"]
 "**/migrations/*" = ["ALL"]
 
 # Pytest
