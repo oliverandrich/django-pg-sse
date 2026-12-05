@@ -15,6 +15,7 @@ createdb django_pg_sse
 mise run test        # pytest with coverage
 mise run test-all    # the Python and Django matrix via tox
 mise run lint        # pre-commit, including ty and Ruff
+mise run check       # ruff and ty alone, on tracked and untracked files
 ```
 
 `tests/settings.py` connects to the local Unix socket as the current user. Set `POSTGRES_HOST`,

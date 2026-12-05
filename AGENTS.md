@@ -110,6 +110,12 @@ src/django_pg_sse/
 - `__init__.py` must not import the model at module level. Django imports the package while it
   loads `INSTALLED_APPS`, before models can load.
 
+## Checks
+
+Run ruff and ty through `uv run` or `mise run check`, never bare.
+A bare `ruff` or `ty` resolves through `PATH` and can be another version than `uv.lock` pins.
+pre-commit and CI run the locked one, and editor extensions find it in `.venv`.
+
 ## Docs
 
 `docs/` builds with Sphinx, MyST and furo on Read the Docs.
