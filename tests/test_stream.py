@@ -795,6 +795,42 @@ class HubRobustnessTest(StreamTestCase):
             finally:
                 os.kill(pid, signal.SIGCONT)
 
+    @stops_the_hub
+    async def test_a_stream_that_subscribes_during_the_catch_up_misses_nothing(self):
+        # Its topic is not in the catch-up's query, so its own replay must deliver what it missed.
+        reader = await self.open_stream("public:news")
+        seen = await StreamEvent.objects.acreate(topic="public:other", data="seen")
+        hub = hub_module.get_hub()
+        fetch = hub.live.fetch
+        opening: list[asyncio.Task[Stream]] = []
+        caught_up: list[list[str]] = []
+
+        async def subscribe_during_the_replay(query: Any, params: list[Any]) -> list[tuple[Any, ...]]:
+            if "topic = ANY" in str(query) and "newer" in str(query) and not opening:
+                caught_up.append(list(params[0]))
+                headers = {"Last-Event-ID": signed(seen.id, "public:other")}
+                opening.append(asyncio.create_task(self.open_stream("public:other", headers=headers)))
+                async with asyncio.timeout(5):
+                    while "public:other" not in hub.queues:
+                        await asyncio.sleep(0.01)
+            return await fetch(query, params)
+
+        # Stored without NOTIFY, so only a replay delivers them.
+        await StreamEvent.objects.acreate(topic="public:news", data="news")
+        await StreamEvent.objects.acreate(topic="public:other", data="missed")
+        with mock.patch.object(hub.live, "fetch", subscribe_during_the_replay):
+            with self.assertLogs(hub_module.logger, "WARNING"):
+                await sync_to_async(terminate_listener)()
+                async with asyncio.timeout(10):
+                    while not opening:
+                        await asyncio.sleep(0.01)
+                stream = await asyncio.wait_for(opening[0], 10)
+        self.assertEqual(caught_up, [["public:news"]])
+        self.assertIn("data: news", await self.next_message(reader))
+        self.assertIn("data: missed", await self.next_message(stream))
+        await sync_to_async(publish.broadcast)("public:other", "after")
+        self.assertIn("data: after", await self.next_message(stream))
+
     async def test_catch_up_advances_past_topics_nobody_reads(self):
         # A stream that subscribes during the catch-up then sees the ids it missed and checks for closes.
         await StreamEvent.objects.acreate(topic="public:news", data="seen")
