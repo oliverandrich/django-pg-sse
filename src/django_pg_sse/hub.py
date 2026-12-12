@@ -378,7 +378,7 @@ async def _replay(
 ) -> list[Message]:
     # A snapshot with a latest key is skipped when a newer one replaces it; the newer one comes later.
     # An expired event is skipped; now() and broadcast()'s clock_timestamp() read the same clock.
-    # An expired snapshot replaces nothing, or neither it nor the one it replaced would arrive.
+    # An expired snapshot still replaces older ones: only the newest counts, so a replay sends neither.
     query = sql.SQL(
         f"SELECT {MESSAGE_COLUMNS} FROM {{table}} AS event "
         "WHERE topic = ANY(%s) AND id > %s AND (%s::bigint IS NULL OR id <= %s) "
@@ -386,7 +386,7 @@ async def _replay(
         "AND (latest = '' OR NOT EXISTS (SELECT FROM {table} AS newer "
         # latest <> '' lets the planner use the partial index django_pg_sse_latest.
         "WHERE newer.topic = event.topic AND newer.latest = event.latest AND newer.latest <> '' "
-        "AND newer.id > event.id AND (newer.expires IS NULL OR newer.expires > now()))) "
+        "AND newer.id > event.id)) "
         "ORDER BY id LIMIT %s"
     ).format(table=_table())
     rows = await connection.fetch(query, [topics, after_id, up_to, up_to, REPLAY_BATCH])

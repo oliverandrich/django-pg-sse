@@ -57,7 +57,7 @@ src/django_pg_sse/
 - `broadcast()` writes after the commit, in a short transaction holding an advisory lock.
   Event ids therefore become visible in order. Replay after `Last-Event-ID` depends on it.
 - `_replay()` skips an event with a `latest` key when a newer event has the same topic and key.
-  It also skips an event whose `expires` lies before `now()`, and an expired snapshot replaces nothing.
+  It also skips an event whose `expires` lies before `now()`. An expired snapshot still replaces older ones.
   `broadcast()` sets `expires` from `clock_timestamp()`, so both read the database clock.
   The column is nullable, so an older release's INSERT without it writes an event that never expires.
   The stream's replay and the hub's catch-up both use `_replay()`, so both skip replaced snapshots.

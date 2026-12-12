@@ -203,6 +203,7 @@ broadcast("public:news", banner_html, max_age=300)
 
 The database clock sets the expiry, so the clocks of browsers and workers do not matter.
 An open stream receives the event as it is sent, and the catch-up skips it once expired.
+An expired snapshot still replaces older ones with its key, so a replay then sends none of them.
 
 htmx's `hx-sse` closes the stream of a hidden tab and reconnects when the tab is visible again.
 The replay then delivers what the tab missed, in order.

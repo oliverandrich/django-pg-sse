@@ -408,14 +408,15 @@ class StreamTest(StreamTestCase):
         self.assertIn("data: fresh", await self.next_message(stream))
 
     @stops_the_hub
-    async def test_an_expired_snapshot_hides_no_older_one(self):
-        # Otherwise neither the expired snapshot nor the one it replaced would be replayed.
+    async def test_an_expired_snapshot_still_hides_the_older_one(self):
+        # latest means only the newest counts; the older snapshot is outdated even when the newer expired.
         seen = await StreamEvent.objects.acreate(topic="public:news", data="seen")
         await StreamEvent.objects.acreate(topic="public:news", data="old list", latest="online")
         past = timezone.now() - ONE_MINUTE
         await StreamEvent.objects.acreate(topic="public:news", data="new list", latest="online", expires=past)
+        await StreamEvent.objects.acreate(topic="public:news", data="after")
         stream = await self.open_stream("public:news", headers={"Last-Event-ID": signed(seen.id, "public:news")})
-        self.assertIn("data: old list", await self.next_message(stream))
+        self.assertIn("data: after", await self.next_message(stream))
 
     @stops_the_hub
     async def test_live_delivery_sends_every_snapshot(self):
