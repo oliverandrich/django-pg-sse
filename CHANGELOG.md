@@ -21,6 +21,9 @@
   The database clock sets the new column `StreamEvent.expires`.
   The stream's replay and the hub's catch-up skip expired events. Live delivery sends every event.
   The async and JSON variants take `max_age` too. Run `migrate` for the column.
+- **Template tags `sse_attrs` and `sse_notifications_script`**, loaded with `{% load pg_sse %}`.
+  `sse_attrs` renders the stream attributes, with `notify:<pk>` and `pauseOnBackground` on request.
+  `sse_notifications_script` loads `notifications.js`, which shows `notification` events.
 
 ## 0.5.0 (2026-11-28)
 

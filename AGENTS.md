@@ -22,6 +22,8 @@ src/django_pg_sse/
 ├── conf.py          # the PG_SSE setting and its defaults
 ├── checks.py        # system checks E001 to E005, W001 middleware, W002/W003 pool (--deploy)
 ├── models.py        # StreamEvent, the stored events
+├── templatetags/pg_sse.py  # sse_attrs and sse_notifications_script
+├── static/django_pg_sse/notifications.js  # shows notification events; tests/test_browser.py runs it in Chromium
 ├── management/commands/prune_stream_events.py
 └── presence/        # optional app django_pg_sse.presence, label django_pg_sse_presence
     ├── __init__.py  # Presence, presence_changed, user_identity; present() and apresent() lazily

@@ -229,43 +229,40 @@ The JSON holds `id`, `title` and `tag`, plus `body`, `url`, `icon` and `data` wh
 An explicit tag is also the `latest` key, so a replay skips the replaced notifications.
 Reuse a tag only for a notification that replaces the earlier one; a replay drops the earlier one's content.
 A replay skips a notification after `max_age` seconds, five minutes by default.
-`data` carries further JSON, such as options the page passes to the Notification API.
+`data` carries further JSON for a script of your own; `notifications.js` ignores it.
 
-The page adds the topic to its stream and keeps the stream open in a hidden tab:
+The template tags add the topic to the page's stream and load the script that shows notifications:
+
+```html+django
+{% load pg_sse %}
+<head>
+  {% sse_notifications_script %}
+</head>
+<body>
+  <button data-pg-sse-enable-notifications hidden>Enable notifications</button>
+  <div {% sse_attrs "public:news" notifications=True persistent=True %}></div>
+</body>
+```
+
+`sse_attrs` renders `hx-sse:connect` with the encoded topics. Add any other attribute to the element yourself.
+`notifications=True` adds `notify:<pk>` for a logged-in user. A `CAN_SUBSCRIBE` of your own must allow it,
+or the view refuses the whole stream.
+`persistent=True` sets `pauseOnBackground: false`, so a hidden tab keeps its stream open.
+`config` passes further options of htmx's `sse` config, such as `{"reconnectDelay": 1000}`.
+Without the tag, the element above reads:
 
 ```html
-{% if user.is_authenticated %}<button id="enable-notifications" hidden>Enable notifications</button>{% endif %}
-<div hx-sse:connect="{% url 'pg_sse:stream' %}?topic=public:news{% if user.is_authenticated %}&topic=notify:{{ user.pk }}{% endif %}"
-     hx-config='{"sse": {"pauseOnBackground": false}}'></div>
+<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"
+     hx-config="{&quot;sse&quot;: {&quot;pauseOnBackground&quot;: false}}"></div>
 ```
 
-```js
-if ("Notification" in window) {
-  const button = document.getElementById("enable-notifications");
-  if (button && Notification.permission === "default") {
-    button.hidden = false;
-    // Firefox and Safari ask for permission only after a click.
-    button.addEventListener("click", async () => {
-      await Notification.requestPermission();
-      button.hidden = true;
-    });
-  }
+`sse_notifications_script` loads `django_pg_sse/notifications.js`. The script listens for the DOM
+event that htmx dispatches for each `notification` event.
+An element with `data-pg-sse-enable-notifications` asks for permission on click and hides once decided.
+A click on a notification opens its `url`, if the URL belongs to the site.
+The tabs of a site share the ids of shown notifications in `localStorage`, so a replay shows none twice.
 
-  document.body.addEventListener("notification", (event) => {
-    if (Notification.permission !== "granted") return;
-    const n = JSON.parse(event.detail.data);
-    const shown = new Notification(n.title, { body: n.body, icon: n.icon, tag: n.tag });
-    shown.addEventListener("click", () => {
-      window.focus();
-      // Only a URL of this site: a javascript: URL would run script on click.
-      const target = n.url && new URL(n.url, location.href);
-      if (target && target.origin === location.origin) location.assign(target);
-    });
-  });
-}
-```
-
-A hidden tab then receives every event of the stream, not only notifications.
+With `persistent=True`, a hidden tab receives every event of the stream, not only notifications.
 A page whose other topics should pause can open a second stream for `notify:<pk>` alone.
 Over HTTP/1.1 that costs one of about six connections per origin, so serve it over HTTP/2.
 Every open tab receives the event. The shared tag makes the browser show one notification.
@@ -273,7 +270,8 @@ The Notification API needs HTTPS or `localhost`.
 
 A notification arrives only while a tab of the site is open.
 A closed tab needs Web Push with a service worker, which this package does not provide.
-Chrome on Android refuses `new Notification()`; there, too, only a service worker can show one.
+Chrome on Android refuses `new Notification()`. The script then uses a service worker the page registered.
+Its `notificationclick` handler finds the URL in `event.notification.data.url`.
 Stored events are pruned after `PG_SSE["RETENTION_HOURS"]`, so they are no inbox.
 Keep notifications a user must not miss in a model of your own.
 

@@ -19,6 +19,15 @@
 .. autofunction:: django_pg_sse.notification_topic
 ```
 
+## Template tags
+
+Load them with `{% load pg_sse %}`.
+
+```{eval-rst}
+.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_attrs
+.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_notifications_script
+```
+
 ## Who may read a topic
 
 ```{eval-rst}
