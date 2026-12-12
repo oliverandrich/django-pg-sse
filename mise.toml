@@ -39,6 +39,11 @@ description = "Run pytest with coverage against PostgreSQL"
 env = { PYTHONDEVMODE = "1" }
 run = "uv run pytest --cov --cov-report=term"
 
+[tasks."test-browser"]
+description = "Run the browser tests of notifications.js in Chromium"
+# The default addopts deselect them; a later -m overrides it.
+run = "uv run pytest -m browser"
+
 [tasks."test-all"]
 description = "Run the full Python/Django matrix via tox"
 # tox 4.67.14 removed tox.config.of_type._PLACE_HOLDER, which tox-gh-actions 3.5.0 imports.

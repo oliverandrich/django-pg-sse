@@ -215,6 +215,45 @@ jobs:
       - name: Build the docs
         run: mise run build-docs
 
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+
+    # notifications.js runs in Chromium against a stubbed Notification API.
+    # The tests need no database, and pytest deselects them everywhere else.
+    env:
+      MISE_PYTHON_VERSION: "3.13"
+      MISE_DISABLE_TOOLS: pre-commit
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: true
+          cache: true
+          cache_key: "browser-{{default}}-{{env.MISE_PYTHON_VERSION}}"
+
+      - name: Cache uv downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-browser-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-browser-
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # --with-deps installs the system libraries Chromium needs on the runner.
+      - name: Install Chromium
+        run: uv run --locked playwright install --with-deps chromium
+
+      - name: Run the browser tests
+        run: mise run test-browser
+
   zizmor:
     name: Audit workflows (zizmor)
     runs-on: ubuntu-latest
@@ -235,7 +274,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, build, coverage, docs, zizmor]
+    needs: [lint, build, coverage, docs, browser, zizmor]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

@@ -117,6 +117,9 @@ DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = [".", "src"]
 testpaths = ["tests"]
 timeout = 60
+# Browser tests need Chromium from `playwright install`; `mise run test-browser` runs them.
+addopts = ["-m", "not browser"]
+markers = ["browser: runs notifications.js in Chromium through Playwright"]
 
 # Coverage
 [tool.coverage.run]
