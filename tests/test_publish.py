@@ -190,7 +190,7 @@ class BroadcastTest(TestCase):
         # The caller's transaction has committed; a 500 would invite a duplicate retry.
         # Production logs to django.db.backends.base; captureOnCommitCallbacks to django.test.
         # The statement fails on the server, which aborts the transaction it runs in.
-        failing = mock.patch.object(publish, "_publish_sql", return_value="SELECT %s, %s, %s, %s, %s, %s, 1/0")
+        failing = mock.patch.object(publish, "_publish_sql", return_value="SELECT %s, %s, %s, %s, %s, %s, %s, 1/0")
         with failing, self.assertLogs("django", "ERROR"), self.captureOnCommitCallbacks(execute=True):
             publish.broadcast("public:news", "<p>hi</p>")
         # A savepoint keeps the failure from aborting the surrounding transaction.
