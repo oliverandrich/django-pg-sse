@@ -53,7 +53,8 @@ cover/
 *.log
 local_settings.py
 db.sqlite3*
-static/
+# Root only: collectstatic output. The package ships src/django_pg_sse/static/.
+/static/
 
 # Environments
 .env
