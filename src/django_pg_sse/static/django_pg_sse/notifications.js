@@ -18,16 +18,19 @@
   else showButtons();
 
   // The tabs of a site share localStorage. A paused tab replays what another tab already showed.
+  // Without storage, such as in some private windows, the tag still merges open duplicates.
   const SHOWN = "pg-sse:shown-notifications";
-  const firstShowing = (id) => {
+  const shownIds = () => {
     try {
-      const ids = JSON.parse(localStorage.getItem(SHOWN) ?? "[]");
-      if (ids.includes(id)) return false;
-      localStorage.setItem(SHOWN, JSON.stringify([...ids, id].slice(-100)));
+      return JSON.parse(localStorage.getItem(SHOWN) ?? "[]");
     } catch {
-      // Without storage, such as in some private windows, the tag still merges open duplicates.
+      return [];
     }
-    return true;
+  };
+  const remember = (id) => {
+    try {
+      localStorage.setItem(SHOWN, JSON.stringify([...shownIds(), id].slice(-100)));
+    } catch {}
   };
 
   const open = (url) => {
@@ -40,16 +43,22 @@
   document.addEventListener("notification", (event) => {
     if (Notification.permission !== "granted") return;
     const n = JSON.parse(event.detail.data);
-    if (!firstShowing(n.id)) return;
+    if (shownIds().includes(n.id)) return;
     const options = { body: n.body, icon: n.icon, tag: n.tag, data: { url: n.url } };
     try {
       new Notification(n.title, options).addEventListener("click", () => open(n.url));
+      remember(n.id);
     } catch {
       // Chrome on Android shows notifications only through a service worker of the page.
       // Its notificationclick handler finds the URL in event.notification.data.url.
-      navigator.serviceWorker?.getRegistration().then((registration) => {
-        registration?.showNotification(n.title, options);
-      });
+      navigator.serviceWorker
+        ?.getRegistration()
+        .then(async (registration) => {
+          if (!registration) return;
+          await registration.showNotification(n.title, options);
+          remember(n.id);
+        })
+        .catch(() => {});
     }
   });
 })();

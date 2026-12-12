@@ -21,6 +21,7 @@ window.shown = [];
 window.serviceWorkerShown = [];
 const permission = new URLSearchParams(location.search).get("permission") ?? "granted";
 const throwing = new URLSearchParams(location.search).has("throwing");
+const withoutWorker = new URLSearchParams(location.search).has("without-worker");
 class Notification {
   static permission = permission;
   static async requestPermission() { Notification.permission = "granted"; return "granted"; }
@@ -34,7 +35,8 @@ class Notification {
 window.Notification = Notification;
 if (throwing) {
   const registration = { showNotification: (title, options) => window.serviceWorkerShown.push({ title, options }) };
-  Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration: async () => registration } });
+  const getRegistration = async () => (withoutWorker ? undefined : registration);
+  Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration } });
 }
 """
 
@@ -151,4 +153,16 @@ def test_falls_back_to_a_service_worker_where_the_constructor_throws(context: An
     page.wait_for_function("window.serviceWorkerShown.length === 1")
     ((title, options),) = page.evaluate("window.serviceWorkerShown.map(({title, options}) => [title, options])")
     assert (title, options["tag"], options["data"]) == ("Hi", "1", {"url": "/chat/1/"})
+    assert errors == []
+
+
+def test_a_notification_no_tab_could_show_stays_open_for_the_others(context: Any) -> None:
+    # Without a service worker, the throwing constructor shows nothing.
+    errors: list[str] = []
+    failing = open_page(context, "?throwing&without-worker", errors=errors)
+    dispatch(failing, id="1", title="Hi", tag="1")
+    failing.wait_for_timeout(200)
+    other = open_page(context)
+    dispatch(other, id="1", title="Hi", tag="1")
+    assert [n["title"] for n in shown(other)] == ["Hi"]
     assert errors == []
