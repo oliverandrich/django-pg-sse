@@ -128,7 +128,9 @@ pre-commit and CI run the locked one, and editor extensions find it in `.venv`.
 ## Docs
 
 `docs/` builds with Sphinx, MyST and furo on Read the Docs.
-`docs/index.md` includes the README.
+`docs/index.md` includes the README and groups the pages into Guides, Reference and Background.
+The README stays a short entry: features, quickstart, links. Details belong in a guide.
+Its links point to Read the Docs, so they work on GitHub and PyPI.
 `docs/changelog.md` includes CHANGELOG.md.
 `docs/api.md` lists the public API for autodoc; add a new public name there.
 `docs/settings.md` lists every `PG_SSE` key; `tests/test_docs.py` fails when one is missing.

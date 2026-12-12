@@ -111,7 +111,13 @@ For 4 workers with the defaults, the hubs hold up to 4 × (2 + 4) = 24 connectio
 Django's own pool adds up to its `max_size` per worker.
 Add both when you set `max_connections`.
 
-[Database connections](index.md#database-connections) lists which settings and `OPTIONS` the hub uses.
+The hub's connections take these settings from the alias:
+
+- They take its host, port, user, password and the libpq `OPTIONS`, such as `sslmode`, `service`,
+  `passfile`, `application_name` and `prepare_threshold`.
+- They apply `OPTIONS["assume_role"]` with `SET ROLE`.
+- `pool`, `isolation_level` and `server_side_binding` do not apply. The hub runs in autocommit.
+- They add libpq defaults, described under [Timeouts](#timeouts).
 
 ### Django's connection pool
 

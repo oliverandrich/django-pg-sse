@@ -98,9 +98,9 @@ htmx's `hx-sse` closes the stream of a hidden tab by default, so its reader leav
 Browsers differ in when they report a page as hidden, such as a covered window or one on another desktop.
 To keep a hidden tab present, turn the pause off on the stream element:
 
-```html
-<div hx-sse:connect="{% url 'pg_sse:stream' %}?topic=room:1"
-     hx-config='{"sse": {"pauseOnBackground": false}}'></div>
+```html+django
+{% load pg_sse %}
+<div {% sse_attrs "room:1" persistent=True %}></div>
 ```
 
 ## Timing
