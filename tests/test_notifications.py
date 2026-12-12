@@ -1,10 +1,8 @@
 import json
-from datetime import datetime, timedelta
 from typing import Any
 
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import SimpleTestCase, TestCase, override_settings
-from django.utils import timezone
+from django.test import SimpleTestCase, TestCase
 
 from django_pg_sse import notifications
 from django_pg_sse.models import StreamEvent
@@ -33,20 +31,20 @@ class NotifyTest(TestCase):
             self.assertFalse(StreamEvent.objects.exists())
         payload = self.sent_payload()
         # Empty optional fields stay out of the payload.
-        self.assertEqual(set(payload), {"id", "title", "tag", "sent"})
+        self.assertEqual(set(payload), {"id", "title", "tag"})
         self.assertEqual(payload["title"], "New message")
         self.assertRegex(payload["id"], r"^[0-9a-f]{32}$")
         # Every tab receives the event; one tag lets the browser show one notification.
         self.assertEqual(payload["tag"], payload["id"])
-        sent = datetime.fromisoformat(payload["sent"])
-        self.assertLess(abs(timezone.now() - sent), timedelta(seconds=5))
 
-    @override_settings(USE_TZ=False)
-    def test_sent_is_utc_without_use_tz(self):
-        # Date.parse() reads a time without offset as local time, which would skew the age.
+    def test_a_notification_expires_after_five_minutes_unless_max_age_says_otherwise(self):
+        # A replay skips an expired notification; it is no longer news.
         with self.captureOnCommitCallbacks(execute=True):
-            notifications.notify(self.user, "New message")
-        self.assertTrue(self.sent_payload()["sent"].endswith("Z"))
+            notifications.notify(self.user, "Default")
+            notifications.notify(self.user, "Short", max_age=60)
+        first, second = StreamEvent.objects.order_by("id")
+        assert first.expires is not None and second.expires is not None
+        self.assertAlmostEqual((first.expires - second.expires).total_seconds(), 240, delta=5)
 
     def test_each_notification_has_its_own_id(self):
         with self.captureOnCommitCallbacks(execute=True):
@@ -64,7 +62,6 @@ class NotifyTest(TestCase):
                 url="/chat/1/",
                 icon="/static/icon.png",
                 tag="chat:1",
-                max_age=60,
                 data={"room": 1},
             )
         payload = self.sent_payload()
@@ -74,7 +71,6 @@ class NotifyTest(TestCase):
             "url": "/chat/1/",
             "icon": "/static/icon.png",
             "tag": "chat:1",
-            "max_age": 60,
             "data": {"room": 1},
         }
         self.assertEqual({key: payload[key] for key in expected}, expected)

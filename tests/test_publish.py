@@ -1,5 +1,5 @@
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from unittest import mock
@@ -130,6 +130,29 @@ class BroadcastTest(TestCase):
             publish.broadcast("public:news", "<ul></ul>", latest="online")
             publish.broadcast_json("public:news", {"online": 2}, event="count", latest="count")
         self.assertEqual(list(StreamEvent.objects.order_by("id").values_list("latest", flat=True)), ["online", "count"])
+
+    def test_max_age_sets_the_expiry_from_the_database_clock(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            publish.broadcast("public:news", "<p>soon gone</p>", max_age=60)
+            publish.broadcast_json("public:news", {"online": 2}, event="count", max_age=60)
+            publish.broadcast("public:news", "<p>kept</p>")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT now()")
+            (now,) = cursor.fetchone()
+        expires = list(StreamEvent.objects.order_by("id").values_list("expires", flat=True))
+        self.assertIsNone(expires[2])
+        for value in expires[:2]:
+            assert value is not None
+            self.assertLess(abs(value - now - timedelta(seconds=60)), timedelta(seconds=5))
+
+    def test_max_age_must_be_a_positive_integer(self):
+        # 2**31 overflows the integer cast in the INSERT, after the commit, where it is only logged.
+        for max_age in (0, -1, True, 1.5, 2**31):
+            with self.assertRaises(ValueError, msg=max_age):
+                publish.broadcast("public:news", "x", max_age=max_age)  # ty: ignore[invalid-argument-type]
+        with self.captureOnCommitCallbacks(execute=True):
+            publish.broadcast("public:news", "x", max_age=2**31 - 1)
+        self.assertTrue(StreamEvent.objects.exists())
 
     def test_a_latest_key_follows_the_rules_of_event_names(self):
         for latest in ("k" * 101, "on\nline"):

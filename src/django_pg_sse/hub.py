@@ -377,9 +377,11 @@ async def _replay(
     connection: _Connection | StreamPool, topics: list[str], after_id: int, up_to: int | None = None
 ) -> list[Message]:
     # A snapshot with a latest key is skipped when a newer one replaces it; the newer one comes later.
+    # An expired event is skipped; now() and broadcast()'s clock_timestamp() read the same clock.
     query = sql.SQL(
         f"SELECT {MESSAGE_COLUMNS} FROM {{table}} AS event "
         "WHERE topic = ANY(%s) AND id > %s AND (%s::bigint IS NULL OR id <= %s) "
+        "AND (expires IS NULL OR expires > now()) "
         "AND (latest = '' OR NOT EXISTS (SELECT FROM {table} AS newer "
         # latest <> '' lets the planner use the partial index django_pg_sse_latest.
         "WHERE newer.topic = event.topic AND newer.latest = event.latest AND newer.latest <> '' "

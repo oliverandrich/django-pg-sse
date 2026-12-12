@@ -194,6 +194,16 @@ An open stream receives every snapshot as it is sent.
 The hub's catch-up after a lost `LISTEN` connection is a replay and skips replaced snapshots too.
 Events without `latest` are replayed in full.
 
+Some events are news only for a while, such as a notification.
+`max_age` gives the seconds after which a replay skips the event:
+
+```python
+broadcast("public:news", banner_html, max_age=300)
+```
+
+The database clock sets the expiry, so the clocks of browsers and workers do not matter.
+An open stream receives the event as it is sent, and the catch-up skips it once expired.
+
 htmx's `hx-sse` closes the stream of a hidden tab and reconnects when the tab is visible again.
 The replay then delivers what the tab missed, in order.
 A tab hidden for longer than the retention misses the events pruned meanwhile.
@@ -214,19 +224,18 @@ notify(user, "New message", body="Ada wrote", url="/chat/1/")
 
 The event is named `notification` and carries JSON on the topic `notify:<pk>`.
 `notification_topic(user)` returns that topic. The default policy opens it to that user alone.
-The JSON holds `id`, `title`, `tag` and `sent`, plus `body`, `url`, `icon`, `max_age` and `data` when set.
+The JSON holds `id`, `title` and `tag`, plus `body`, `url`, `icon` and `data` when set.
 `tag` defaults to `id`. A notification replaces an earlier one with the same tag.
 An explicit tag is also the `latest` key, so a replay skips the replaced notifications.
 Reuse a tag only for a notification that replaces the earlier one; a replay drops the earlier one's content.
-`max_age` gives the seconds after which the page drops a replayed notification.
+A replay skips a notification after `max_age` seconds, five minutes by default.
 `data` carries further JSON, such as options the page passes to the Notification API.
 
 The page adds the topic to its stream and keeps the stream open in a hidden tab:
 
 ```html
 {% if user.is_authenticated %}<button id="enable-notifications" hidden>Enable notifications</button>{% endif %}
-<div id="events" data-server-time="{% now 'U' %}"
-     hx-sse:connect="{% url 'pg_sse:stream' %}?topic=public:news{% if user.is_authenticated %}&topic=notify:{{ user.pk }}{% endif %}"
+<div hx-sse:connect="{% url 'pg_sse:stream' %}?topic=public:news{% if user.is_authenticated %}&topic=notify:{{ user.pk }}{% endif %}"
      hx-config='{"sse": {"pauseOnBackground": false}}'></div>
 ```
 
@@ -242,14 +251,9 @@ if ("Notification" in window) {
     });
   }
 
-  // The browser's clock may differ from the server's, which set `sent`.
-  const skew = Number(document.getElementById("events").dataset.serverTime) * 1000 - Date.now();
-
   document.body.addEventListener("notification", (event) => {
     if (Notification.permission !== "granted") return;
     const n = JSON.parse(event.detail.data);
-    // A reconnect replays missed events; an old notification is no longer news.
-    if (Date.now() + skew - Date.parse(n.sent) > (n.max_age ?? 300) * 1000) return;
     const shown = new Notification(n.title, { body: n.body, icon: n.icon, tag: n.tag });
     shown.addEventListener("click", () => {
       window.focus();

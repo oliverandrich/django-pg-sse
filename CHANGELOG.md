@@ -13,9 +13,14 @@
 - **`notify()` and `anotify()` send browser notifications** as JSON events named `notification`.
   They go to the topic `notify:<pk>`, which `notification_topic()` returns.
   An explicit `tag` is also the `latest` key, so a replay skips replaced notifications.
+  A replay skips a notification after five minutes, or after `max_age` seconds.
   The README shows a page that displays them with the Notification API.
   A policy that falls back to the default now opens `notify:<pk>` to the user with that pk.
   Check `notify:` topics of your own before upgrading.
+- **`broadcast(..., max_age=...)` lets an event expire for replay.**
+  The database clock sets the new column `StreamEvent.expires`.
+  The stream's replay and the hub's catch-up skip expired events. Live delivery sends every event.
+  The async and JSON variants take `max_age` too. Run `migrate` for the column.
 
 ## 0.5.0 (2026-11-28)
 

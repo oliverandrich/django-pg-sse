@@ -13,18 +13,21 @@ from django.db import connection, transaction
 from django.http import HttpRequest
 from django.utils.asyncio import async_unsafe
 
+from django_pg_sse.checks import is_positive_int
 from django_pg_sse.messages import CHANNEL, LINE_BREAK, RESERVED_EVENTS, RESERVED_PREFIX, Owner
 from django_pg_sse.models import EVENT_MAX_LENGTH, LATEST_MAX_LENGTH, TOPIC_MAX_LENGTH, StreamEvent
 
 # Serialises event writers, so ids become visible in the order they are assigned.
 # Replay after Last-Event-ID would skip an event whose smaller id committed late.
 PUBLISH_LOCK_KEY = int.from_bytes(b"sse-emit", signed=True)
+# The INSERT casts max_age to integer, whose overflow would fail after the commit.
+MAX_AGE_LIMIT = 2**31 - 1
 
 
 # async_unsafe: from a running event loop, the robust on_commit callback could only log the
 # failure, and the event would be lost; the a* variants below serve async code.
 @async_unsafe
-def broadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
+def broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None) -> None:
     """Send `data` to every stream subscribed to `topic`, once the current transaction commits.
 
     A rollback sends nothing. htmx swaps `data` as HTML. With a name in `event`, htmx dispatches
@@ -33,8 +36,12 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
     `latest` marks a snapshot, such as an online list that replaces the previous one.
     A replay, including the hub's catch-up, skips a snapshot when a newer one has the same topic and key.
 
+    `max_age` gives the seconds after which a replay skips the event. The database clock sets the
+    expiry, so the clocks of browsers and workers do not matter. Live delivery sends every event.
+
     Raises ValueError for a topic starting with `_`, a topic over 200 characters, an event name or
-    latest key over 100 characters, either with a line break, and the event names `closed`,
+    latest key over 100 characters, either with a line break, a `max_age` that is not a positive
+    integer up to 2**31 - 1, and the event names `closed`,
     `hx:release` and `pg-sse:position`. Raises SynchronousOnlyOperation in a running event loop;
     use abroadcast() there.
     """
@@ -46,11 +53,13 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
     _check_name("A latest key", latest, LATEST_MAX_LENGTH)
     if event in RESERVED_EVENTS:
         raise ValueError(f"The event name {event!r} controls the stream.")
-    _broadcast(topic, data, event, latest)
+    if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
+        raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
+    _broadcast(topic, data, event, latest, max_age)
 
 
 @async_unsafe
-def broadcast_json(topic: str, value: Any, *, event: str, latest: str = "") -> None:
+def broadcast_json(topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None) -> None:
     """Send `value` as JSON in an event named `event`, like broadcast().
 
     DjangoJSONEncoder encodes it, so dates, decimals and UUIDs work.
@@ -63,7 +72,7 @@ def broadcast_json(topic: str, value: Any, *, event: str, latest: str = "") -> N
         raise ValueError("broadcast_json() needs an event name.")
     # allow_nan=False: JSON.parse() in the browser rejects NaN and Infinity.
     data = json.dumps(value, cls=DjangoJSONEncoder, separators=(",", ":"), allow_nan=False)
-    broadcast(topic, data, event, latest)
+    broadcast(topic, data, event, latest, max_age)
 
 
 def _check_length(label: str, value: str, limit: int) -> None:
@@ -78,22 +87,22 @@ def _check_name(label: str, value: str, limit: int) -> None:
         raise ValueError(f"{label} cannot contain a line break.")
 
 
-def _broadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
+def _broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None) -> None:
     # A function, not functools.partial: Django before 6.1 logs a robust callback's failure
     # through its __qualname__, which partial objects lack.
     def publish() -> None:
-        _publish(topic, data, event, latest)
+        _publish(topic, data, event, latest, max_age)
 
     # robust: the caller's transaction has committed, so a failure here is logged, not raised.
     transaction.on_commit(publish, robust=True)
 
 
-def _publish(topic: str, data: str, event: str, latest: str) -> None:
+def _publish(topic: str, data: str, event: str, latest: str, max_age: int | None) -> None:
     # on_commit runs this in autocommit. Inside an outer transaction, a savepoint keeps a
     # failed statement from aborting that transaction.
     savepoint = transaction.atomic() if connection.in_atomic_block else contextlib.nullcontext()
     with savepoint, connection.cursor() as cursor:
-        cursor.execute(_publish_sql(), [PUBLISH_LOCK_KEY, topic, event, data, latest, CHANNEL])
+        cursor.execute(_publish_sql(), [PUBLISH_LOCK_KEY, topic, event, data, latest, max_age, CHANNEL])
 
 
 @functools.cache
@@ -103,14 +112,16 @@ def _publish_sql() -> str:
     The INSERT reads from `locked`, so the event takes its id under the lock.
     The statement's transaction holds the lock until it commits.
     clock_timestamp() runs under the lock, unlike now(), which is read when the transaction starts.
+    A null max_age makes the interval, and with it `expires`, null.
     The payload matches notify_payload().
     """
     table = connection.ops.quote_name(StreamEvent._meta.db_table)
     return f"""
         WITH locked AS (SELECT pg_advisory_xact_lock(%s)),
         stored AS (
-            INSERT INTO {table} (topic, event, data, latest, created)
-            SELECT %s, %s, %s, %s, clock_timestamp() FROM locked
+            INSERT INTO {table} (topic, event, data, latest, created, expires)
+            SELECT %s, %s, %s, %s, clock_timestamp(),
+                clock_timestamp() + make_interval(secs => %s::integer) FROM locked
             RETURNING id, topic
         )
         SELECT pg_notify(%s, id || ':' || topic) FROM stored
@@ -142,14 +153,14 @@ def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase 
 
 
 # The sync functions use the database connection, so they run in Django's sync thread.
-async def abroadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
+async def abroadcast(topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None) -> None:
     """broadcast() for async code. It runs in Django's sync thread and raises what broadcast() raises."""
-    await sync_to_async(broadcast)(topic, data, event, latest)
+    await sync_to_async(broadcast)(topic, data, event, latest, max_age)
 
 
-async def abroadcast_json(topic: str, value: Any, *, event: str, latest: str = "") -> None:
+async def abroadcast_json(topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None) -> None:
     """broadcast_json() for async code. It raises what broadcast_json() raises."""
-    await sync_to_async(broadcast_json)(topic, value, event=event, latest=latest)
+    await sync_to_async(broadcast_json)(topic, value, event=event, latest=latest, max_age=max_age)
 
 
 async def aclose_streams(*, user: AbstractBaseUser | None = None, session: SessionBase | None = None) -> None:

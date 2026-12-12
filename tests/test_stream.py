@@ -8,6 +8,7 @@ import signal
 import subprocess
 import threading
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from typing import Any, LiteralString
 from unittest import mock
 
@@ -20,7 +21,7 @@ from django.core.exceptions import SynchronousOnlyOperation
 from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
 from django.test import AsyncClient, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
-from django.utils import translation
+from django.utils import timezone, translation
 from psycopg import sql
 
 from django_pg_sse import hub as hub_module
@@ -76,6 +77,8 @@ def terminate_listener() -> None:
 
 # The event with an id and empty data that a stream sends before it waits for events.
 POSITION = re.compile(r"id: \S+\nevent: pg-sse:position\ndata: \n\n")
+
+ONE_MINUTE = timedelta(minutes=1)
 
 # An id no event has: a NOTIFY that names it comes from outside broadcast().
 FORGED_ID = 2**62
@@ -396,6 +399,15 @@ class StreamTest(StreamTestCase):
         self.assertEqual(replayed, [f"id: {signed(i, 'public:news')}\ndata: {d}\n\n" for i, d in expected])
 
     @stops_the_hub
+    async def test_replay_skips_expired_events(self):
+        # A notification from before the tab was hidden is no longer news.
+        seen = await StreamEvent.objects.acreate(topic="public:news", data="seen")
+        await StreamEvent.objects.acreate(topic="public:news", data="expired", expires=timezone.now() - ONE_MINUTE)
+        await StreamEvent.objects.acreate(topic="public:news", data="fresh", expires=timezone.now() + ONE_MINUTE)
+        stream = await self.open_stream("public:news", headers={"Last-Event-ID": signed(seen.id, "public:news")})
+        self.assertIn("data: fresh", await self.next_message(stream))
+
+    @stops_the_hub
     async def test_live_delivery_sends_every_snapshot(self):
         stream = await self.open_stream("public:news")
         await sync_to_async(publish.broadcast)("public:news", "first list", latest="online")
@@ -485,6 +497,16 @@ class StreamTest(StreamTestCase):
             self.assertIn("new list", await self.next_message(stream, timeout=10))
         await sync_to_async(publish.broadcast)("public:news", "after")
         self.assertIn("after", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_the_catch_up_skips_expired_events(self):
+        stream = await self.open_stream("public:news")
+        with self.assertLogs(hub_module.logger, "WARNING"):
+            await sync_to_async(terminate_listener)()
+            past = timezone.now() - ONE_MINUTE
+            await StreamEvent.objects.acreate(topic="public:news", data="expired", expires=past)
+            await StreamEvent.objects.acreate(topic="public:news", data="fresh")
+            self.assertIn("data: fresh", await self.next_message(stream, timeout=10))
 
 
 class CloseStreamsTest(StreamTestCase):
@@ -932,6 +954,12 @@ class AsyncPublishTest(StreamTestCase):
         await publish.abroadcast_json("public:news", {"online": 2}, event="count", latest="count")
         keys = [event.latest async for event in StreamEvent.objects.order_by("id")]
         self.assertEqual(keys, ["online", "count"])
+
+    async def test_the_async_variants_pass_max_age_on(self):
+        await publish.abroadcast("public:news", "<ul></ul>", max_age=60)
+        await publish.abroadcast_json("public:news", {"online": 2}, event="count", max_age=60)
+        expires = [event.expires async for event in StreamEvent.objects.all()]
+        self.assertTrue(all(expires), expires)
 
     @stops_the_hub
     async def test_abroadcast_json_sends_a_named_event(self):

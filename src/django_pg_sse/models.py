@@ -25,6 +25,9 @@ class StreamEvent(models.Model):
         max_length=LATEST_MAX_LENGTH, blank=True, default="", db_default=""
     )
     created: models.DateTimeField[datetime, datetime] = models.DateTimeField(auto_now_add=True, db_index=True)
+    #: Replay skips the event after this time. Null: the event does not expire.
+    #: Nullable: workers of an older release write events without the column during a deploy.
+    expires: models.DateTimeField[datetime | None, datetime | None] = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [
