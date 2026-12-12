@@ -37,7 +37,8 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age:
     A replay, including the hub's catch-up, skips a snapshot when a newer one has the same topic and key.
 
     `max_age` gives the seconds after which a replay skips the event. The database clock sets the
-    expiry, so the clocks of browsers and workers do not matter. Live delivery sends every event.
+    expiry, so the clocks of browsers and workers do not matter. Delivery by NOTIFY sends every
+    event. The hub's catch-up after a lost LISTEN connection is a replay and skips expired events.
 
     Raises ValueError for a topic starting with `_`, a topic over 200 characters, an event name or
     latest key over 100 characters, either with a line break, a `max_age` that is not a positive
