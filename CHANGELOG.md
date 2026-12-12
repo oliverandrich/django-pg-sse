@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-12)
 
 ### 🐛 Bug Fixes
 - **A stream sends an event id before it waits for events.**
@@ -27,6 +27,10 @@
 - **Template tags `sse_attrs` and `sse_notifications_script`**, loaded with `{% load pg_sse %}`.
   `sse_attrs` renders the stream attributes. On request it adds `user:<pk>`, `notify:<pk>` and `pauseOnBackground`.
   `sse_notifications_script` loads `notifications.js`, which shows `notification` events.
+
+### 📚 Documentation
+- The README holds the features, a quickstart and links. Guides on Read the Docs hold the details.
+- New guides cover getting started, sending events, access, replay, notifications, signals and the design.
 
 ## 0.5.0 (2026-11-28)
 
