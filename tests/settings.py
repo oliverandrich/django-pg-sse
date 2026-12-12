@@ -39,3 +39,7 @@ DATABASES["direct"] = {
     "OPTIONS": {"application_name": "pg_sse_direct"},
     "TEST": {"MIRROR": "default"},
 }
+
+# The template tags of django_pg_sse render through this engine.
+TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
+STATIC_URL = "/static/"
