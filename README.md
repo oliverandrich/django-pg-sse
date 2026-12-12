@@ -214,6 +214,8 @@ The event is named `notification` and carries JSON on the topic `notify:<pk>`.
 `notification_topic(user)` returns that topic. The default policy opens it to that user alone.
 The JSON holds `id`, `title`, `tag` and `sent`, plus `body`, `url`, `icon`, `max_age` and `data` when set.
 `tag` defaults to `id`. A notification replaces an earlier one with the same tag.
+An explicit tag is also the `latest` key, so a replay skips the replaced notifications.
+Reuse a tag only for a notification that replaces the earlier one; a replay drops the earlier one's content.
 `max_age` gives the seconds after which the page drops a replayed notification.
 `data` carries further JSON, such as options the page passes to the Notification API.
 

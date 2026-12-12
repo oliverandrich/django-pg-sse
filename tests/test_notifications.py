@@ -89,3 +89,16 @@ class NotifyTest(TestCase):
         for max_age in (0, -1, True, 1.5):
             with self.assertRaises(ValueError, msg=max_age):
                 notifications.notify(self.user, "Hi", max_age=max_age)  # ty: ignore[invalid-argument-type]
+
+    def test_an_explicit_tag_is_the_latest_key(self):
+        # A replay then skips a notification that a newer one with the same tag replaced.
+        with self.captureOnCommitCallbacks(execute=True):
+            notifications.notify(self.user, "3 new", tag="chat:1")
+            notifications.notify(self.user, "No tag")
+        latest = dict(StreamEvent.objects.values_list("data", "latest"))
+        self.assertEqual(sorted(latest.values()), ["", "chat:1"])
+
+    def test_a_tag_follows_the_rules_of_latest_keys(self):
+        for tag in ("t" * 101, "chat\n1"):
+            with self.assertRaisesRegex(ValueError, "notification tag", msg=tag):
+                notifications.notify(self.user, "Hi", tag=tag)

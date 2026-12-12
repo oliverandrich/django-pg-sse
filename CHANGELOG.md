@@ -5,6 +5,7 @@
 ### 🚀 Features
 - **`notify()` and `anotify()` send browser notifications** as JSON events named `notification`.
   They go to the topic `notify:<pk>`, which `notification_topic()` returns.
+  An explicit `tag` is also the `latest` key, so a replay skips replaced notifications.
   The README shows a page that displays them with the Notification API.
   A policy that falls back to the default now opens `notify:<pk>` to the user with that pk.
   Check `notify:` topics of your own before upgrading.
