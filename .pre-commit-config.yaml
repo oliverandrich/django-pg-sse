@@ -1,3 +1,6 @@
+# Vendored htmx stays byte for byte as npm ships it.
+exclude: ^tests/js/
+
 default_language_version:
   python: python3.13
 

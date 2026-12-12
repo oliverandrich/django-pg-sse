@@ -1,4 +1,7 @@
-"""notifications.js in Chromium, with a stubbed Notification API and no server."""
+"""notifications.js in Chromium, with a stubbed Notification API and no server.
+
+Page.route() serves the pages, the scripts and an SSE response for vendored htmx.
+"""
 
 import json
 from collections.abc import Iterator
@@ -8,12 +11,27 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, Page, Route, sync_playwright
 
+from django_pg_sse import messages
+
 pytestmark = pytest.mark.browser
 
 ORIGIN = "http://pg-sse.test"
 SCRIPT = Path(__file__).parents[1] / "src/django_pg_sse/static/django_pg_sse/notifications.js"
+# htmx 4.0.2 from npm, BSD-0-Clause; see tests/js/htmx-4.0.2/LICENSE.
+HTMX = Path(__file__).parent / "js/htmx-4.0.2"
 PAGE = f"""<!doctype html><title>page</title><script src="{ORIGIN}/notifications.js" defer></script>
 <button data-pg-sse-enable-notifications hidden>Enable notifications</button>"""
+HTMX_PAGE = f"""<!doctype html><title>htmx</title>
+<script src="{ORIGIN}/htmx.js"></script><script src="{ORIGIN}/hx-sse.js"></script>
+<script src="{ORIGIN}/notifications.js" defer></script>
+<div id="stream" hx-sse:connect="{ORIGIN}/events/?topic=notify%3A7"></div>"""
+NOTIFICATION = json.dumps({"id": "abc", "title": "From htmx", "tag": "abc", "url": "/chat/1/"})
+# The stream as the view sends it: the opening comment, the position, then a notification.
+EVENTS = (
+    messages.CONNECTED
+    + messages.format_position("1:signed")
+    + messages.format_event(messages.Message(2, "notify:7", "notification", NOTIFICATION), "2:signed")
+)
 
 # Records what the script asks of the Notification API instead of showing anything.
 STUB = """
@@ -53,9 +71,17 @@ def browser() -> Iterator[Browser]:
 def context(browser: Browser) -> Iterator[Any]:
     context = browser.new_context()
 
+    scripts = {"notifications.js": SCRIPT, "htmx.js": HTMX / "htmx.js", "hx-sse.js": HTMX / "hx-sse.js"}
+
     def serve(route: Route) -> None:
-        if route.request.url.endswith("/notifications.js"):
-            route.fulfill(body=SCRIPT.read_text(), content_type="text/javascript")
+        path = route.request.url.removeprefix(f"{ORIGIN}/").split("?")[0]
+        if path in scripts:
+            route.fulfill(body=scripts[path].read_text(), content_type="text/javascript")
+        elif path == "events/":
+            # The response ends here, so htmx reconnects; the shown ids keep it to one notification.
+            route.fulfill(body=EVENTS, content_type="text/event-stream")
+        elif path == "htmx":
+            route.fulfill(body=HTMX_PAGE, content_type="text/html")
         else:
             route.fulfill(body=PAGE, content_type="text/html")
 
@@ -165,4 +191,16 @@ def test_a_notification_no_tab_could_show_stays_open_for_the_others(context: Any
     other = open_page(context)
     dispatch(other, id="1", title="Hi", tag="1")
     assert [n["title"] for n in shown(other)] == ["Hi"]
+    assert errors == []
+
+
+def test_htmx_delivers_a_notification_event_to_the_script(context: Any) -> None:
+    # htmx dispatches a named SSE event as a DOM event with the data in detail.data.
+    errors: list[str] = []
+    page = open_page(context, "htmx", errors=errors)
+    page.wait_for_function("window.shown.length > 0")
+    page.wait_for_timeout(1500)
+    assert [n["title"] for n in shown(page)] == ["From htmx"]
+    # The position event carries an id and swaps nothing into the element.
+    assert page.inner_html("#stream") == ""
     assert errors == []
