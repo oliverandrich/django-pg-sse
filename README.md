@@ -78,7 +78,7 @@ A page opens one stream for all its topics:
 <div hx-sse:connect="{% url 'pg_sse:stream' %}?topic=public:news{% if user.is_authenticated %}&topic=user:{{ user.pk }}{% endif %}"></div>
 ```
 
-The default policy opens `public:` topics to everyone and `user:<pk>` to that user.
+The default policy opens `public:` topics to everyone, and `user:<pk>` and `notify:<pk>` to that user.
 Other kinds, such as `room:`, need a policy of their own; see [Who may read a topic](#who-may-read-a-topic).
 
 htmx swaps each message. Elements with `hx-swap-oob` or `<hx-partial>` update the page anywhere.
@@ -132,7 +132,7 @@ Without htmx, `EventSource.addEventListener("presence", ...)` receives the same 
 ## Who may read a topic
 
 `PG_SSE["CAN_SUBSCRIBE"]` names a function `(request, topic) -> bool`. The default opens
-`public:` topics to everyone and `user:<pk>` to that user, and closes every other kind.
+`public:` topics to everyone, and `user:<pk>` and `notify:<pk>` to that user. It closes every other kind.
 Topics starting with `_` are reserved for the package, such as the topics `close_streams()` writes to.
 The view answers a request for them with a 403, before it calls `CAN_SUBSCRIBE`.
 `broadcast()` raises `ValueError` for them.
@@ -197,6 +197,77 @@ The replay then delivers what the tab missed, in order.
 A tab hidden for longer than the retention misses the events pruned meanwhile.
 More than 500 missed events end the stream after one batch, and the next reconnect fetches the next batch.
 `hx-config='{"sse": {"pauseOnBackground": false}}'` on the stream element keeps a hidden tab's stream open.
+
+## Browser notifications
+
+`notify()` sends a notification to the streams of a user.
+The page shows it with the browser's Notification API.
+Async code awaits `anotify()`.
+
+```python
+from django_pg_sse import notify
+
+notify(user, "New message", body="Ada wrote", url="/chat/1/")
+```
+
+The event is named `notification` and carries JSON on the topic `notify:<pk>`.
+`notification_topic(user)` returns that topic. The default policy opens it to that user alone.
+The JSON holds `id`, `title`, `tag` and `sent`, plus `body`, `url`, `icon`, `max_age` and `data` when set.
+`tag` defaults to `id`. A notification replaces an earlier one with the same tag.
+`max_age` gives the seconds after which the page drops a replayed notification.
+`data` carries further JSON, such as options the page passes to the Notification API.
+
+The page adds the topic to its stream and keeps the stream open in a hidden tab:
+
+```html
+{% if user.is_authenticated %}<button id="enable-notifications" hidden>Enable notifications</button>{% endif %}
+<div id="events" data-server-time="{% now 'U' %}"
+     hx-sse:connect="{% url 'pg_sse:stream' %}?topic=public:news{% if user.is_authenticated %}&topic=notify:{{ user.pk }}{% endif %}"
+     hx-config='{"sse": {"pauseOnBackground": false}}'></div>
+```
+
+```js
+if ("Notification" in window) {
+  const button = document.getElementById("enable-notifications");
+  if (button && Notification.permission === "default") {
+    button.hidden = false;
+    // Firefox and Safari ask for permission only after a click.
+    button.addEventListener("click", async () => {
+      await Notification.requestPermission();
+      button.hidden = true;
+    });
+  }
+
+  // The browser's clock may differ from the server's, which set `sent`.
+  const skew = Number(document.getElementById("events").dataset.serverTime) * 1000 - Date.now();
+
+  document.body.addEventListener("notification", (event) => {
+    if (Notification.permission !== "granted") return;
+    const n = JSON.parse(event.detail.data);
+    // A reconnect replays missed events; an old notification is no longer news.
+    if (Date.now() + skew - Date.parse(n.sent) > (n.max_age ?? 300) * 1000) return;
+    const shown = new Notification(n.title, { body: n.body, icon: n.icon, tag: n.tag });
+    shown.addEventListener("click", () => {
+      window.focus();
+      // Only a URL of this site: a javascript: URL would run script on click.
+      const target = n.url && new URL(n.url, location.href);
+      if (target && target.origin === location.origin) location.assign(target);
+    });
+  });
+}
+```
+
+A hidden tab then receives every event of the stream, not only notifications.
+A page whose other topics should pause can open a second stream for `notify:<pk>` alone.
+Over HTTP/1.1 that costs one of about six connections per origin, so serve it over HTTP/2.
+Every open tab receives the event. The shared tag makes the browser show one notification.
+The Notification API needs HTTPS or `localhost`.
+
+A notification arrives only while a tab of the site is open.
+A closed tab needs Web Push with a service worker, which this package does not provide.
+Chrome on Android refuses `new Notification()`; there, too, only a service worker can show one.
+Stored events are pruned after `PG_SSE["RETENTION_HOURS"]`, so they are no inbox.
+Keep notifications a user must not miss in a model of your own.
 
 ## Signals
 

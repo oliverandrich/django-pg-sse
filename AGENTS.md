@@ -14,6 +14,7 @@ Guidance for coding agents and contributors. Development setup and commit conven
 src/django_pg_sse/
 ├── messages.py      # SSE format, NOTIFY payloads, Message, Owner, Signal, EventIds; Django only for signing
 ├── publish.py       # broadcast(), broadcast_json(), close_streams(), their async variants, the logout receiver
+├── notifications.py # notify(), anotify(), notification_topic(); JSON events named "notification" on notify:<pk>
 ├── hub.py           # one listener per event loop; fans events out to the loop's streams
 ├── views.py         # the SSE endpoint and its authorisation
 ├── signals.py       # stream_opened, stream_closed, StreamInfo; asend() and close_connection()

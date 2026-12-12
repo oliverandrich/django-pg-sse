@@ -23,7 +23,7 @@ from django.utils import translation
 from psycopg import sql
 
 from django_pg_sse import hub as hub_module
-from django_pg_sse import messages, permissions, publish, signals, views
+from django_pg_sse import messages, notifications, permissions, publish, signals, views
 from django_pg_sse.models import StreamEvent
 
 type Stream = AsyncIterator[bytes]
@@ -43,6 +43,12 @@ class CanSubscribeTest(SimpleTestCase):
         self.assertTrue(self.check(user, "user:7"))
         self.assertFalse(self.check(user, "user:8"))
         self.assertFalse(self.check(AnonymousUser(), "user:7"))
+
+    def test_a_notify_topic_belongs_to_that_user_alone(self):
+        user = User(pk=7)
+        self.assertTrue(self.check(user, "notify:7"))
+        self.assertFalse(self.check(user, "notify:8"))
+        self.assertFalse(self.check(AnonymousUser(), "notify:7"))
 
     def test_other_topics_are_closed_until_the_project_opens_them(self):
         self.assertFalse(self.check(User(pk=7), "room:1"))
@@ -934,6 +940,18 @@ class AsyncPublishTest(StreamTestCase):
         await publish.aclose_streams(session=await client.asession())
         self.assertEqual(await self.next_message(stream), messages.CLOSED)
 
+    @stops_the_hub
+    async def test_anotify_reaches_the_streams_of_the_user(self):
+        user = await User.objects.acreate_user("ada")
+        client = AsyncClient()
+        await client.aforce_login(user)
+        stream = await self.open_stream(f"notify:{user.pk}", client=client)
+        await notifications.anotify(user, "New message", body="Ada wrote")
+        message = await self.next_message(stream)
+        self.assertIn("event: notification\n", message)
+        self.assertIn('"title":"New message"', message)
+        self.assertIn('"body":"Ada wrote"', message)
+
     async def test_the_sync_functions_refuse_a_running_event_loop(self):
         # A robust on_commit callback would only log the error, and the event would be lost.
         user = await User.objects.acreate_user("ada")
@@ -941,6 +959,7 @@ class AsyncPublishTest(StreamTestCase):
             lambda: publish.broadcast("public:news", "x"),
             lambda: publish.broadcast_json("public:news", {}, event="stats"),
             lambda: publish.close_streams(user=user),
+            lambda: notifications.notify(user, "Hi"),
         ):
             with self.assertRaises(SynchronousOnlyOperation):
                 call()

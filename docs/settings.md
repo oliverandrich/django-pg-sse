@@ -18,7 +18,7 @@ Default: `"django_pg_sse.permissions.can_subscribe"`
 
 The dotted path to a function `(request, topic) -> bool`.
 It decides whether the request may read a topic, when a stream opens.
-The default opens `public:` topics to everyone and `user:<pk>` to that user.
+The default opens `public:` topics to everyone, and `user:<pk>` and `notify:<pk>` to that user.
 See [Who may read a topic](index.md#who-may-read-a-topic).
 
 ### `RETENTION_HOURS`

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### 🚀 Features
+- **`notify()` and `anotify()` send browser notifications** as JSON events named `notification`.
+  They go to the topic `notify:<pk>`, which `notification_topic()` returns.
+  The README shows a page that displays them with the Notification API.
+  A policy that falls back to the default now opens `notify:<pk>` to the user with that pk.
+  Check `notify:` topics of your own before upgrading.
+
 ## 0.5.0 (2026-11-28)
 
 ### 🔒 Security

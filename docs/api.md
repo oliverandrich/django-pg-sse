@@ -11,6 +11,14 @@
 .. autofunction:: django_pg_sse.aclose_streams
 ```
 
+## Browser notifications
+
+```{eval-rst}
+.. autofunction:: django_pg_sse.notify
+.. autofunction:: django_pg_sse.anotify
+.. autofunction:: django_pg_sse.notification_topic
+```
+
 ## Who may read a topic
 
 ```{eval-rst}

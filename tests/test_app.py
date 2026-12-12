@@ -142,7 +142,7 @@ class MigrationsTest(TestCase):
 class PublicApiTest(SimpleTestCase):
     def test_package_exports_its_public_functions(self):
         import django_pg_sse
-        from django_pg_sse import publish
+        from django_pg_sse import notifications, publish
 
         self.assertIs(django_pg_sse.broadcast, publish.broadcast)
         self.assertIs(django_pg_sse.close_streams, publish.close_streams)
@@ -150,3 +150,6 @@ class PublicApiTest(SimpleTestCase):
         self.assertIs(django_pg_sse.abroadcast, publish.abroadcast)
         self.assertIs(django_pg_sse.abroadcast_json, publish.abroadcast_json)
         self.assertIs(django_pg_sse.aclose_streams, publish.aclose_streams)
+        self.assertIs(django_pg_sse.notify, notifications.notify)
+        self.assertIs(django_pg_sse.anotify, notifications.anotify)
+        self.assertIs(django_pg_sse.notification_topic, notifications.notification_topic)
