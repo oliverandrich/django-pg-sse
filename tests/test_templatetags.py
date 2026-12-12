@@ -1,5 +1,5 @@
 from django.contrib.auth.models import AnonymousUser, User
-from django.template import Context, Template
+from django.template import Context, Template, engines
 from django.test import RequestFactory, SimpleTestCase
 
 
@@ -17,6 +17,13 @@ class SseAttrsTest(SimpleTestCase):
     def test_notifications_add_the_users_notify_topic(self):
         html = render('{% sse_attrs "public:news" notifications=True %}', user=User(pk=7))
         self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"')
+
+    def test_notifications_need_no_request_context_processor(self):
+        # A RequestContext carries the request as an attribute, also without the processor.
+        request = RequestFactory().get("/")
+        request.user = User(pk=7)
+        template = engines["django"].from_string('{% load pg_sse %}{% sse_attrs "public:news" notifications=True %}')
+        self.assertIn("topic=notify%3A7", template.render({}, request))
 
     def test_an_anonymous_user_gets_no_notify_topic(self):
         html = render('{% sse_attrs "public:news" notifications=True %}')
@@ -44,3 +51,15 @@ class SseAttrsTest(SimpleTestCase):
     def test_config_values_are_escaped(self):
         html = render('{% sse_attrs "public:news" config=config %}', config={"x": '"><script>'})
         self.assertNotIn("<script>", html)
+
+
+class SseNotificationsScriptTest(SimpleTestCase):
+    def test_renders_the_deferred_script(self):
+        html = render("{% sse_notifications_script %}")
+        self.assertEqual(html, '<script src="/static/django_pg_sse/notifications.js" defer></script>')
+
+    def test_the_script_ships_with_the_package(self):
+        from django.contrib.staticfiles import finders
+
+        with self.settings(INSTALLED_APPS=["django.contrib.staticfiles", "django_pg_sse"]):
+            self.assertIsNotNone(finders.find("django_pg_sse/notifications.js"))

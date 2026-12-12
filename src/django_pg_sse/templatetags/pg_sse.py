@@ -1,10 +1,11 @@
-"""{% sse_attrs %} for an htmx stream element."""
+"""{% sse_attrs %} for an htmx stream element, {% sse_notifications_script %} for notifications."""
 
 import json
 from typing import Any
 from urllib.parse import urlencode
 
 from django import template
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
@@ -24,14 +25,16 @@ def sse_attrs(
 ) -> SafeString:
     """The `hx-sse:connect` attribute for `topics`, and `hx-config` when needed.
 
-    `notifications` adds notification_topic() of a logged-in user; it needs `request` in the context.
+    `notifications` adds notification_topic() of a logged-in user; it needs a rendering with a request.
+    A CAN_SUBSCRIBE of your own must allow that topic, or the view refuses the whole stream.
     `persistent` keeps the stream of a hidden tab open, so notifications arrive there.
     `config` holds further options of htmx's `sse` config, such as `reconnectDelay`.
     It leaves out empty topics. Without a topic it renders nothing, since the view refuses that.
     """
     # A missing template variable renders as "", a topic the view would refuse.
     names = [topic for topic in topics if topic]
-    request = context.get("request")
+    # A RequestContext has the request as an attribute, also without the request context processor.
+    request = getattr(context, "request", None) or context.get("request")
     user = getattr(request, "user", None)
     if notifications and user is not None and user.is_authenticated:
         names.append(notification_topic(user))
@@ -43,3 +46,16 @@ def sse_attrs(
     if sse:
         attrs += format_html(' hx-config="{}"', json.dumps({"sse": sse}))
     return attrs
+
+
+@register.simple_tag
+def sse_notifications_script() -> SafeString:
+    """The script that shows `notification` events with the browser's Notification API.
+
+    It works with htmx, which dispatches named SSE events as DOM events.
+    An element with `data-pg-sse-enable-notifications`, such as a hidden button, asks for permission.
+    The tabs of a site share the ids of shown notifications, so a replay shows none twice.
+    Where the browser refuses `new Notification()`, such as Chrome on Android, it uses a
+    registered service worker, if the page has one.
+    """
+    return format_html('<script src="{}" defer></script>', static("django_pg_sse/notifications.js"))
