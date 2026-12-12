@@ -118,8 +118,8 @@ broadcast_json(f"room:{room.pk}", {"online": 12}, event="presence")
 ```
 
 htmx dispatches a named event as a DOM event on the element with `hx-sse:connect`. The event
-bubbles, and `event.detail.data` holds the text. `broadcast()` refuses the event names `closed`
-and `hx:release`, which end or release the stream.
+bubbles, and `event.detail.data` holds the text. `broadcast()` refuses the event names `closed`,
+`hx:release` and `pg-sse:position`, which end or release the stream or carry its position.
 
 ```js
 document.body.addEventListener("presence", (event) => {
@@ -174,6 +174,8 @@ streams of that session, so other tabs lose the user's topics.
 ## Replay
 
 Every event is stored. A reconnecting browser sends `Last-Event-ID` and receives what it missed.
+Before it waits for events, a stream sends its position as an event named `pg-sse:position`.
+A stream that has received no event then resumes too.
 Event ids are signed with `SECRET_KEY` for the user, the session and the topics of the stream.
 An unsigned id, or one signed for another stream, replays nothing; the stream starts with live events.
 A `close_streams()` for the owner after the id also skips the replay.

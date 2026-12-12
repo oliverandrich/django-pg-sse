@@ -80,6 +80,9 @@ src/django_pg_sse/
   `connect_params()` uses `get_connection_params()`, which drops `pool`, `isolation_level` and
   `server_side_binding`. It also drops Django's `cursor_factory` and `context`.
 - A stream sends event ids signed by `EventIds` for its owner's close topics and its topics.
+  Before its first wait on the queue, `_messages()` sends the hub's `last_id` as `POSITION_EVENT`.
+  It has a data line, because htmx 4 parsers before 4.0.2 drop a message without one.
+  With the queue empty, every event up to that id was sent or is not for the stream.
   Replay needs a validly signed id and no close for the owner after that id.
 - `views._with_keepalives()` wraps `_messages()` and sends a keepalive after `KEEPALIVE_SECONDS` without output.
   `_messages()` therefore has no keepalive logic of its own; it may wait on anything.

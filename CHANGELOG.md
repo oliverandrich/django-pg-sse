@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+- **A stream sends an event id before it waits for events.**
+  Before, a stream that had received no event had no id.
+  htmx then reconnected without `Last-Event-ID`, and a tab hidden early missed its events.
+  `views._messages()` now sends the hub's last id, signed, in an event named `pg-sse:position`.
+  `broadcast()` refuses that event name.
+
 ### 🚀 Features
 - **`notify()` and `anotify()` send browser notifications** as JSON events named `notification`.
   They go to the topic `notify:<pk>`, which `notification_topic()` returns.

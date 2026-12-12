@@ -69,7 +69,7 @@ class PresenceTestCase(StreamTestCase):
 
     async def close(self, stream: Stream) -> None:
         # Django cancels the response task when the client disconnects.
-        waiting = asyncio.ensure_future(anext(stream))
+        waiting = asyncio.ensure_future(self.next_message(stream))
         await asyncio.sleep(0.05)
         waiting.cancel()
         with contextlib.suppress(asyncio.CancelledError):

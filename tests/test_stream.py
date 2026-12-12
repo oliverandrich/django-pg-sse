@@ -3,6 +3,7 @@ import contextlib
 import functools
 import hashlib
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -73,6 +74,9 @@ def terminate_listener() -> None:
         cursor.execute(query, ["LISTEN %"])
 
 
+# The event with an id and empty data that a stream sends before it waits for events.
+POSITION = re.compile(r"id: \S+\nevent: pg-sse:position\ndata: \n\n")
+
 # An id no event has: a NOTIFY that names it comes from outside broadcast().
 FORGED_ID = 2**62
 
@@ -119,10 +123,10 @@ class StreamTestCase(TransactionTestCase):
         return stream
 
     async def next_message(self, stream: Stream, timeout: float = 5) -> str:
-        """The next message, skipping comments such as keepalives."""
+        """The next message, skipping comments such as keepalives and the stream's position."""
         while True:
             chunk = (await asyncio.wait_for(anext(stream), timeout)).decode()
-            if not chunk.startswith(":"):
+            if not chunk.startswith(":") and not POSITION.fullmatch(chunk):
                 return chunk
 
 
@@ -342,6 +346,7 @@ class StreamTest(StreamTestCase):
         # Proxies close a connection that stays silent; a comment line keeps it open.
         with mock.patch.object(views, "KEEPALIVE_SECONDS", 0.1):
             stream = await self.open_stream("public:news")
+            self.assertRegex((await asyncio.wait_for(anext(stream), 5)).decode(), POSITION)
             self.assertEqual(await asyncio.wait_for(anext(stream), 5), messages.KEEPALIVE.encode())
 
     @stops_the_hub
@@ -415,6 +420,18 @@ class StreamTest(StreamTestCase):
         last_event_id = received.split("\n", 1)[0].removeprefix("id: ")
         await StreamEvent.objects.acreate(topic="public:news", data="missed")
         resumed = await self.open_stream("public:news", headers={"Last-Event-ID": last_event_id})
+        self.assertIn("missed", await self.next_message(resumed))
+
+    @stops_the_hub
+    async def test_a_stream_without_events_sends_an_id_that_resumes_it(self):
+        # htmx resumes with the last id it received. Without one, a paused tab missed its events.
+        stream = await self.open_stream("public:news")
+        position = (await asyncio.wait_for(anext(stream), 5)).decode()
+        # htmx 4 parsers before 4.0.2 drop a message without a data line, and its id with it.
+        self.assertRegex(position, POSITION)
+        await StreamEvent.objects.acreate(topic="public:news", data="missed")
+        headers = {"Last-Event-ID": position.split("\n", 1)[0].removeprefix("id: ")}
+        resumed = await self.open_stream("public:news", headers=headers)
         self.assertIn("missed", await self.next_message(resumed))
 
     @stops_the_hub
@@ -1032,7 +1049,7 @@ class SignalsTest(StreamTestCase):
         # Django cancels the response task when the client disconnects.
         received = self.record()
         stream = await self.open_stream("public:news")
-        waiting = asyncio.ensure_future(anext(stream))
+        waiting = asyncio.ensure_future(self.next_message(stream))
         await asyncio.sleep(0.1)
         waiting.cancel()
         with contextlib.suppress(asyncio.CancelledError):

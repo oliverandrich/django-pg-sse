@@ -23,9 +23,12 @@ CONNECTED = ": connected\n\n"
 KEEPALIVE = ": keepalive\n\n"
 CLOSED_EVENT = "closed"
 CLOSED = f"event: {CLOSED_EVENT}\ndata: \n\n"
+# Carries a stream's position before its first event. A data line is needed: htmx 4 parsers
+# before 4.0.2 drop a message without one, and its id with it.
+POSITION_EVENT = "pg-sse:position"
 # broadcast() refuses these names. hx-sse:close="closed" ends a stream, and htmx 4 releases its
 # connection on hx:release.
-RESERVED_EVENTS = frozenset({CLOSED_EVENT, "hx:release"})
+RESERVED_EVENTS = frozenset({CLOSED_EVENT, "hx:release", POSITION_EVENT})
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,11 @@ def _sign(salt: str, event_id: int) -> str:
 def format_event(event: Message, event_id: str) -> str:
     """The event as an SSE message: the id line, then the formatted body."""
     return f"id: {event_id}\n{event.body}"
+
+
+def format_position(event_id: str) -> str:
+    """The POSITION_EVENT message with `event_id` and empty data; the browser stores the id."""
+    return f"id: {event_id}\nevent: {POSITION_EVENT}\ndata: \n\n"
 
 
 def notify_payload(event_id: int, topic: str) -> str:

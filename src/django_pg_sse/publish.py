@@ -34,8 +34,9 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "") -> None:
     A replay, including the hub's catch-up, skips a snapshot when a newer one has the same topic and key.
 
     Raises ValueError for a topic starting with `_`, a topic over 200 characters, an event name or
-    latest key over 100 characters, either with a line break, and the event names `closed` and
-    `hx:release`. Raises SynchronousOnlyOperation in a running event loop; use abroadcast() there.
+    latest key over 100 characters, either with a line break, and the event names `closed`,
+    `hx:release` and `pg-sse:position`. Raises SynchronousOnlyOperation in a running event loop;
+    use abroadcast() there.
     """
     if topic.startswith(RESERVED_PREFIX):
         raise ValueError(f"Topics starting with {RESERVED_PREFIX!r} are reserved.")

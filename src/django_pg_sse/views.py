@@ -25,6 +25,7 @@ from django_pg_sse.messages import (
     Signal,
     digest,
     format_event,
+    format_position,
 )
 from django_pg_sse.models import StreamEvent
 from django_pg_sse.signals import StreamInfo, stream_closed, stream_opened
@@ -136,6 +137,10 @@ async def _messages(  # noqa: PLR0913
                 yield format_event(message, ids.sign(message.id))
             if len(replayed) == hub_module.REPLAY_BATCH:
                 return
+        # A stream that received no event has no id, so its reconnect would replay nothing.
+        # With the queue empty, every event up to the hub's last id was sent or is not for it.
+        if queue.empty():
+            yield format_position(ids.sign(max(hub.last_id or 0, sent)))
         while True:
             item = await queue.get()
             if item is Signal.OVERFLOW:

@@ -158,7 +158,8 @@ class BroadcastTest(TestCase):
 
     def test_event_names_that_control_the_stream_are_refused(self):
         # hx-sse:close="closed" ends a stream; htmx releases its connection on hx:release.
-        for name in ("closed", "hx:release"):
+        # pg-sse:position carries a stream's position before its first event.
+        for name in ("closed", "hx:release", "pg-sse:position"):
             with self.assertRaises(ValueError, msg=name):
                 publish.broadcast("public:news", "x", event=name)
 
