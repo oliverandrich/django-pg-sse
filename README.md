@@ -59,6 +59,7 @@ broadcast("public:news", '<ul id="news" hx-swap-oob="beforeend"><li>Hi</li></ul>
 ## Links
 
 - Documentation: <https://django-pg-sse.readthedocs.io/>
+- Source code and issues: <https://github.com/oliverandrich/django-pg-sse>
 - Demo: [django-pg-sse-demo](https://github.com/oliverandrich/django-pg-sse-demo), a small chat built on django-pg-sse, htmx 4 and daisyUI
 - [Changelog](https://django-pg-sse.readthedocs.io/en/latest/changelog.html)
 

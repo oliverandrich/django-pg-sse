@@ -32,4 +32,5 @@ api
 
 design
 changelog
+GitHub <https://github.com/oliverandrich/django-pg-sse>
 ```
