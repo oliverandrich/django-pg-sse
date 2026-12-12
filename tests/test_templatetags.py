@@ -18,6 +18,15 @@ class SseAttrsTest(SimpleTestCase):
         html = render('{% sse_attrs "public:news" notifications=True %}', user=User(pk=7))
         self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"')
 
+    def test_user_adds_the_users_own_topic(self):
+        html = render('{% sse_attrs "public:news" user=True notifications=True %}', user=User(pk=7))
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7&amp;topic=notify%3A7"')
+
+    def test_an_anonymous_user_gets_no_user_topic(self):
+        self.assertEqual(
+            render('{% sse_attrs "public:news" user=True %}'), 'hx-sse:connect="/events/?topic=public%3Anews"'
+        )
+
     def test_notifications_need_no_request_context_processor(self):
         # A RequestContext carries the request as an attribute, also without the processor.
         request = RequestFactory().get("/")

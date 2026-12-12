@@ -25,7 +25,7 @@
   Run `migrate` before the new release starts: its publish and replay queries need the column.
   The release before ignores the column, so it runs on the migrated table.
 - **Template tags `sse_attrs` and `sse_notifications_script`**, loaded with `{% load pg_sse %}`.
-  `sse_attrs` renders the stream attributes, with `notify:<pk>` and `pauseOnBackground` on request.
+  `sse_attrs` renders the stream attributes. On request it adds `user:<pk>`, `notify:<pk>` and `pauseOnBackground`.
   `sse_notifications_script` loads `notifications.js`, which shows `notification` events.
 
 ## 0.5.0 (2026-11-28)

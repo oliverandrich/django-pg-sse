@@ -19,14 +19,16 @@ register = template.Library()
 def sse_attrs(
     context: template.Context,
     *topics: str,
+    user: bool = False,
     notifications: bool = False,
     persistent: bool = False,
     config: dict[str, Any] | None = None,
 ) -> SafeString:
     """The `hx-sse:connect` attribute for `topics`, and `hx-config` when needed.
 
-    `notifications` adds notification_topic() of a logged-in user; it needs a rendering with a request.
-    A CAN_SUBSCRIBE of your own must allow that topic, or the view refuses the whole stream.
+    `user` adds `user:<pk>` of a logged-in user, `notifications` its notification_topic().
+    Both need a rendering with a request.
+    A CAN_SUBSCRIBE of your own must allow these topics, or the view refuses the whole stream.
     `persistent` keeps the stream of a hidden tab open, so notifications arrive there.
     `config` holds further options of htmx's `sse` config, such as `reconnectDelay`.
     It leaves out empty topics. Without a topic it renders nothing, since the view refuses that.
@@ -35,9 +37,12 @@ def sse_attrs(
     names = [topic for topic in topics if topic]
     # A RequestContext has the request as an attribute, also without the request context processor.
     request = getattr(context, "request", None) or context.get("request")
-    user = getattr(request, "user", None)
-    if notifications and user is not None and user.is_authenticated:
-        names.append(notification_topic(user))
+    viewer = getattr(request, "user", None)
+    if viewer is not None and viewer.is_authenticated:
+        if user:
+            names.append(f"user:{viewer.pk}")
+        if notifications:
+            names.append(notification_topic(viewer))
     if not names:
         return SafeString("")
     url = f"{reverse('pg_sse:stream')}?{urlencode([('topic', name) for name in names])}"
