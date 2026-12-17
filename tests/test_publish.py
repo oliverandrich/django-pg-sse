@@ -5,10 +5,13 @@ from typing import Any
 from unittest import mock
 
 import psycopg
+from asgiref.sync import async_to_sync
 from django.contrib.sessions.backends.db import SessionStore
-from django.db import connection, transaction
+from django.core.exceptions import ImproperlyConfigured
+from django.db import DatabaseError, OperationalError, connection, connections, transaction
 from django.db.models import CharField
-from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from django.db.transaction import TransactionManagementError
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from psycopg import sql
 
@@ -22,6 +25,28 @@ def listener() -> psycopg.Connection[tuple[Any, ...]]:
     conn = psycopg.connect(**hub_module.connect_params(), autocommit=True)
     conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(messages.CHANNEL)))
     return conn
+
+
+def lock_holder() -> psycopg.Connection[tuple[Any, ...]]:
+    """A connection of its own that holds the publish lock until it closes."""
+    conn = psycopg.connect(**hub_module.connect_params(), autocommit=True)
+    conn.execute("SELECT pg_advisory_lock(%s)", [publish.PUBLISH_LOCK_KEY])
+    return conn
+
+
+def wait_for_a_lock_waiter(conn: psycopg.Connection[tuple[Any, ...]]) -> None:
+    # An advisory lock on a bigint key splits it into classid (high half) and objid (low half).
+    key = publish.PUBLISH_LOCK_KEY & 0xFFFFFFFFFFFFFFFF
+    query = """
+        SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database
+        WHERE locktype = 'advisory' AND NOT granted AND datname = current_database()
+        AND classid::bigint = %s AND objid::bigint = %s
+    """
+    for _ in range(100):
+        if conn.execute(query, [key >> 32, key & 0xFFFFFFFF]).fetchone():
+            return
+        threading.Event().wait(0.05)
+    raise AssertionError("The publish did not wait for the advisory lock.")
 
 
 def notified_ids(conn: psycopg.Connection[tuple[Any, ...]], count: int) -> list[int]:
@@ -220,8 +245,7 @@ class NotifyTest(TransactionTestCase):
 
     def test_an_event_takes_its_id_under_the_lock(self):
         # Replay after Last-Event-ID is exact only if no smaller id commits after a larger one.
-        holder = self.enterContext(psycopg.connect(**hub_module.connect_params(), autocommit=True))
-        holder.execute("SELECT pg_advisory_lock(%s)", [publish.PUBLISH_LOCK_KEY])
+        holder = self.enterContext(lock_holder())
 
         def send() -> None:
             publish.broadcast("public:news", "published")
@@ -229,7 +253,7 @@ class NotifyTest(TransactionTestCase):
 
         sender = threading.Thread(target=send)
         sender.start()
-        self.wait_for_a_lock_waiter(holder)
+        wait_for_a_lock_waiter(holder)
         table = sql.Identifier(StreamEvent._meta.db_table)
         insert = sql.SQL("INSERT INTO {} (topic, event, data, created) VALUES ('public:news', '', 'direct', now())")
         holder.execute(insert.format(table))
@@ -239,16 +263,118 @@ class NotifyTest(TransactionTestCase):
         ids = dict(StreamEvent.objects.values_list("data", "id"))
         self.assertLess(ids["direct"], ids["published"])
 
-    def wait_for_a_lock_waiter(self, conn: psycopg.Connection[tuple[Any, ...]]) -> None:
-        # An advisory lock on a bigint key splits it into classid (high half) and objid (low half).
-        key = publish.PUBLISH_LOCK_KEY & 0xFFFFFFFFFFFFFFFF
-        query = """
-            SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database
-            WHERE locktype = 'advisory' AND NOT granted AND datname = current_database()
-            AND classid::bigint = %s AND objid::bigint = %s
-        """
-        for _ in range(100):
-            if conn.execute(query, [key >> 32, key & 0xFFFFFFFF]).fetchone():
-                return
-            threading.Event().wait(0.05)
-        self.fail("broadcast() did not wait for the advisory lock.")
+
+# The test settings point the alias direct at the test database, as a project's second alias would.
+@override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+class ImmediateTest(TransactionTestCase):
+    databases = {"default", "direct"}
+
+    def test_an_immediate_event_survives_a_rollback(self):
+        conn = self.enterContext(listener())
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            publish.broadcast("public:news", "<p>failed</p>", immediate=True)
+            publish.broadcast("public:news", "<p>dropped</p>")
+            raise RuntimeError
+        event = StreamEvent.objects.get()
+        self.assertEqual(event.data, "<p>failed</p>")
+        self.assertEqual(notified_ids(conn, 1), [event.id])
+
+    def test_an_immediate_event_is_visible_before_the_transaction_ends(self):
+        conn = self.enterContext(listener())
+        with transaction.atomic():
+            publish.broadcast("public:news", "<p>now</p>", immediate=True)
+            # The listener's own session sees the NOTIFY and the row while default is still open.
+            (event_id,) = notified_ids(conn, 1)
+            (row,) = conn.execute("SELECT data FROM django_pg_sse_streamevent WHERE id = %s", [event_id]).fetchall()
+            self.assertEqual(row, ("<p>now</p>",))
+
+    def test_an_immediate_event_survives_a_rolled_back_savepoint(self):
+        with transaction.atomic():
+            with self.assertRaises(RuntimeError), transaction.atomic():
+                publish.broadcast("public:news", "<p>failed step</p>", immediate=True)
+                raise RuntimeError
+        self.assertEqual(list(StreamEvent.objects.values_list("data", flat=True)), ["<p>failed step</p>"])
+
+    def test_an_immediate_event_survives_a_view_that_sets_rollback(self):
+        # ATOMIC_REQUESTS wraps the view in atomic(); set_rollback() drops its on_commit callbacks.
+        with mock.patch.dict(connection.settings_dict, ATOMIC_REQUESTS=True):
+            response = self.client.post("/fail/")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(list(StreamEvent.objects.values_list("data", flat=True)), ["<p>failed</p>"])
+
+    def test_an_immediate_event_takes_its_id_before_an_earlier_deferred_one(self):
+        # Ids follow the order of the writes, not of the calls; the docs say so.
+        with transaction.atomic():
+            publish.broadcast("public:news", "deferred")
+            publish.broadcast("public:news", "immediate", immediate=True)
+        ids = dict(StreamEvent.objects.values_list("data", "id"))
+        self.assertLess(ids["immediate"], ids["deferred"])
+
+    def test_an_immediate_event_takes_its_id_under_the_lock(self):
+        holder = self.enterContext(lock_holder())
+
+        def send() -> None:
+            publish.broadcast("public:news", "published", immediate=True)
+            connections.close_all()
+
+        sender = threading.Thread(target=send)
+        sender.start()
+        wait_for_a_lock_waiter(holder)
+        table = sql.Identifier(StreamEvent._meta.db_table)
+        insert = sql.SQL("INSERT INTO {} (topic, event, data, created) VALUES ('public:news', '', 'direct', now())")
+        holder.execute(insert.format(table))
+        holder.execute("SELECT pg_advisory_unlock(%s)", [publish.PUBLISH_LOCK_KEY])
+        sender.join(5)
+        self.assertFalse(sender.is_alive())
+        ids = dict(StreamEvent.objects.values_list("data", "id"))
+        self.assertLess(ids["direct"], ids["published"])
+
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct", "QUERY_TIMEOUT": 0.2})
+    def test_a_held_lock_raises_instead_of_waiting_forever(self):
+        # A TestCase transaction that executed an on_commit publish holds the lock until the test ends.
+        self.enterContext(lock_holder())
+        with self.assertRaises(OperationalError):
+            publish.broadcast("public:news", "x", immediate=True)
+        self.assertFalse(StreamEvent.objects.exists())
+
+    def test_a_failed_immediate_publish_raises(self):
+        # Unlike after a commit, the caller can still react. The first placeholder is the lock timeout.
+        failing = mock.patch.object(publish, "_publish_sql", return_value="SELECT %s, %s, %s, %s, %s, %s, %s, %s, 1/0")
+        with failing, self.assertRaises(DatabaseError):
+            publish.broadcast("public:news", "<p>hi</p>", immediate=True)
+
+    def test_an_immediate_send_is_one_statement(self):
+        # One round trip on the request thread, and no multi-statement query, which server-side binding refuses.
+        with CaptureQueriesContext(connections["direct"]) as queries:
+            publish.broadcast("public:news", "<p>hi</p>", immediate=True)
+        self.assertEqual(len(queries), 1, [query["sql"] for query in queries])
+        self.assertTrue(StreamEvent.objects.exists())
+
+    def test_the_lock_timeout_ends_with_the_statement(self):
+        publish.broadcast("public:news", "<p>hi</p>", immediate=True)
+        with connections["direct"].cursor() as cursor:
+            cursor.execute("SHOW lock_timeout")
+            self.assertEqual(cursor.fetchone(), ("0",))
+
+    def test_validation_applies_before_an_immediate_write(self):
+        with self.assertRaises(ValueError):
+            publish.broadcast("_close:user:7", "", immediate=True)
+        self.assertFalse(StreamEvent.objects.exists())
+
+    def test_broadcast_json_and_the_async_variants_send_immediately(self):
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            publish.broadcast_json("public:news", {"n": 1}, event="count", immediate=True)
+            async_to_sync(publish.abroadcast)("public:news", "a", immediate=True)
+            async_to_sync(publish.abroadcast_json)("public:news", {"n": 2}, event="count", immediate=True)
+            raise RuntimeError
+        self.assertEqual(StreamEvent.objects.count(), 3)
+
+    def test_an_alias_inside_atomic_is_refused(self):
+        # Its transaction would hold the event back, as default's does.
+        with transaction.atomic(using="direct"), self.assertRaises(TransactionManagementError):
+            publish.broadcast("public:news", "x", immediate=True)
+
+    @override_settings(PG_SSE={})
+    def test_immediate_needs_the_setting(self):
+        with self.assertRaises(ImproperlyConfigured):
+            publish.broadcast("public:news", "x", immediate=True)

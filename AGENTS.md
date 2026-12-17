@@ -20,7 +20,7 @@ src/django_pg_sse/
 ├── signals.py       # stream_opened, stream_closed, StreamInfo; asend() and close_connection()
 ├── permissions.py   # the default can_subscribe() policy
 ├── conf.py          # the PG_SSE setting and its defaults
-├── checks.py        # system checks E001 to E005, W001 middleware, W002/W003 pool (--deploy)
+├── checks.py        # system checks E001 to E005, E008 immediate alias, W001 middleware, W002 to W004 pool (--deploy)
 ├── models.py        # StreamEvent, the stored events
 ├── templatetags/pg_sse.py  # sse_attrs and sse_notifications_script
 ├── static/django_pg_sse/notifications.js  # shows notification events; tests/test_browser.py runs it in Chromium
@@ -47,7 +47,9 @@ src/django_pg_sse/
 - The hub's connections use `PG_SSE["DATABASE"]` through `hub_database()`.
   `broadcast()`, the stream view and `prune_stream_events` use `default`.
   `_verify_database()` runs as a task after `ready.set()`, within `QUERY_TIMEOUT`.
-  It logs an error if both reach different databases, and runs again after a reconnect if it could not compare.
+  It also compares `IMMEDIATE_DATABASE`, connecting through every alias at once under one timeout.
+  It logs an error if an alias reaches another database than the hub.
+  It runs again after a reconnect if it could not compare.
 - `connect_params()` sets keepalives and `tcp_user_timeout` unless `OPTIONS` sets them.
   It sets `connect_timeout` only without `PGCONNECT_TIMEOUT`, `PGSERVICE` and `OPTIONS["service"]`.
 - `_Connection.fetch()` and `StreamPool.fetch()` retry once when an `OperationalError` closed the connection.
@@ -63,6 +65,12 @@ src/django_pg_sse/
   The stream's replay and the hub's catch-up both use `_replay()`, so both skip replaced snapshots.
   Delivery by NOTIFY sends every event.
   The column has a database default, so an older release's INSERT without it keeps working during a deploy.
+- `broadcast(..., immediate=True)` writes through `PG_SSE["IMMEDIATE_DATABASE"]`, never through `default`.
+  NOTIFY and the row become visible only at commit, so leaving the caller's transaction needs a second session.
+  `_publish_immediately()` refuses that alias inside `atomic()` and waits `QUERY_TIMEOUT` at most for the lock.
+  The lock timeout is a CTE of the publish statement, so the send is one statement in autocommit.
+  A TestCase that executed an on_commit publish holds the lock; waiting for it from the same thread never ends.
+  `_verify_database()`, `close_connection()` and E001 take the alias from `conf.aliases()`.
 - `_publish()` runs one statement: it takes the lock, stores the event and sends the NOTIFY.
   The INSERT reads from the lock's CTE, so the event takes its id under the lock.
 - Topics starting with `_` are reserved. The view refuses them before `CAN_SUBSCRIBE` runs,

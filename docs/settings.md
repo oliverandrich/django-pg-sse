@@ -36,7 +36,8 @@ Default: `4`
 
 The size of each worker's pool for the replay and revocation queries of opening streams.
 A worker holds up to 2 + `STREAM_CONNECTIONS` connections; see [Deployment](deployment.md#connections).
-With its own `DATABASE` alias, the hub opens two more for a moment while it compares the alias with `default`.
+The hub compares its alias with `default` and `IMMEDIATE_DATABASE` when they differ from it.
+For that it opens up to three more connections at once, for a moment.
 It must be a positive integer; the system check `pg_sse.E002` reports any other value.
 
 ### `QUERY_TIMEOUT`
@@ -45,7 +46,8 @@ Default: `30`
 
 The seconds after which a query on the hub's live connection or stream pool gives up.
 psycopg can add up to 10 seconds while it cancels the query.
-The same limit bounds the pool's check of its connections and the comparison of `DATABASE` with `default`.
+The same limit bounds the pool's check of its connections and the comparison of `DATABASE` with the other aliases.
+An immediate send waits as long for the publish lock, then raises `OperationalError`.
 It must be a positive number; the system check `pg_sse.E004` reports any other value.
 See [Failures](deployment.md#failures).
 
@@ -58,6 +60,17 @@ It must reach the same database as `default`, which `broadcast()` writes to.
 Use it to bypass a PgBouncer in transaction mode; see [PgBouncer](deployment.md#pgbouncer).
 The system check `pg_sse.E005` reports an alias that `DATABASES` does not define.
 `pg_sse.E001` reports an alias that is not PostgreSQL.
+
+### `IMMEDIATE_DATABASE`
+
+Default: `None`
+
+The `DATABASES` alias that `broadcast(..., immediate=True)` and `notify(..., immediate=True)` write through.
+It must reach the same database as `default`, outside the caller's transaction.
+It may name the hub's `DATABASE` alias. Without it, an immediate send raises `ImproperlyConfigured`.
+The system check `pg_sse.E008` reports an undefined alias, `default`, `ATOMIC_REQUESTS` and `AUTOCOMMIT` off.
+`pg_sse.E001` reports an alias that is not PostgreSQL.
+See [Sending now](sending-now.md).
 
 ### `PRESENCE_TOPICS`
 
@@ -96,8 +109,9 @@ They add these libpq defaults, which a key in `OPTIONS` replaces:
 | `keepalives_count` | `3` |
 | `tcp_user_timeout` | `30000` (milliseconds; Linux only) |
 
-Django's own connections to `default` and to the hub's alias should use Django's pool, `OPTIONS["pool"]`.
+Django's own connections to `default`, the hub's alias and `IMMEDIATE_DATABASE` should use Django's pool, `OPTIONS["pool"]`.
 `manage.py check --deploy` warns without it: `pg_sse.W002` for `default`, `pg_sse.W003` for the hub's alias.
+`pg_sse.W004` covers `IMMEDIATE_DATABASE`, unless it is the hub's alias, which W003 covers.
 [Deployment](deployment.md#djangos-connection-pool) explains why.
 
 ### `SECRET_KEY` and `SECRET_KEY_FALLBACKS`

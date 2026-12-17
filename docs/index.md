@@ -8,6 +8,7 @@
 
 getting-started
 sending
+sending-now
 access
 replay
 notifications

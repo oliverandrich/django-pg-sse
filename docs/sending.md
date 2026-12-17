@@ -1,7 +1,7 @@
 # Sending events
 
 Send HTML to a topic. The event goes out when the current transaction commits; a rollback sends
-nothing. The data goes out unchanged, so escape user input, as templates do by default. A topic
+nothing. An error or a progress report can go out at once; see [Sending now](sending-now.md). The data goes out unchanged, so escape user input, as templates do by default. A topic
 has at most 200 characters and an event name at most 100; `broadcast()` raises `ValueError` for
 longer ones.
 
