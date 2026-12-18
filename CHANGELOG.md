@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-18)
 
 ### 🚀 Features
 - **`broadcast(..., immediate=True)` sends an event now, whatever becomes of the transaction.**
@@ -34,6 +34,11 @@
   A project with django-types therefore saw these functions as `Any`, and its type checker accepted any call.
   `publish.py` now declares the decorator for type checkers with a `ParamSpec`.
 - **The package declares the classifier `Typing :: Typed`.** It ships `py.typed` since 0.1.0.
+
+### 📚 Documentation
+- The new guide "Sending now" covers `immediate=True`: when to use it, configuration with and without PgBouncer, errors and the order of events.
+- The guide "Browser notifications" describes system mode, page mode with a toast example, and how tabs show each notification once.
+- The deployment guide notes that the tests run streams through granian, uvicorn and daphne, and that daphne ends open streams when it stops.
 
 ## 0.6.0 (2026-12-12)
 
