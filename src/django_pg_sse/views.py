@@ -30,7 +30,7 @@ from django_pg_sse.messages import (
 from django_pg_sse.models import StreamEvent
 from django_pg_sse.signals import StreamInfo, stream_closed, stream_opened
 
-KEEPALIVE_SECONDS = 15
+KEEPALIVE_SECONDS: float = 15
 # A stream whose hub has not listened for this long ends, so the browser reconnects.
 READY_TIMEOUT = 60
 

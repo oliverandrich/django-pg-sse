@@ -41,6 +41,7 @@ Changelog = "https://github.com/oliverandrich/django-pg-sse/blob/main/CHANGELOG.
 [dependency-groups]
 dev = [
     "django-stubs>=6.0.2",
+    "httpx>=0.29.0",
     "playwright>=1.66.0",
     "psycopg[binary]>=3.2",
     "pytest-cov>=5.0.0",
@@ -50,6 +51,13 @@ dev = [
     "pytest>=8.3.3",
     "ruff>=0.17.6",
     "ty>=1.1.0",
+]
+# The ASGI servers of tests/test_servers.py, run as programs. mise run test-server installs them;
+# tox and the other jobs leave them out.
+server = [
+    "daphne>=4.2.3",
+    "granian>=2.8.10",
+    "uvicorn>=0.58.0",
 ]
 
 [build-system]
@@ -119,8 +127,11 @@ pythonpath = [".", "src"]
 testpaths = ["tests"]
 timeout = 60
 # Browser tests need Chromium from `playwright install`; `mise run test-browser` runs them.
-addopts = ["-m", "not browser"]
-markers = ["browser: runs notifications.js in Chromium through Playwright"]
+addopts = ["-m", "not browser and not server"]
+markers = [
+    "browser: runs notifications.js in Chromium through Playwright",
+    "server: runs the stream through granian, uvicorn and daphne",
+]
 
 # Coverage
 [tool.coverage.run]

@@ -156,6 +156,9 @@ defaults to the local Unix socket. Hub tests run in the test's own event loop: d
 `stops_the_hub`, because Django's test cases run no `asyncTearDown`. `Hub.stop()` also stops the
 presence tracker.
 Browser tests carry the marker `browser`; pytest deselects them, `mise run test-browser` runs them.
+Server tests carry the marker `server`; `mise run test-server` installs the dependency group `server` and runs them.
+`tests/test_servers.py` starts granian, uvicorn and daphne on `tests/asgi.py` and the test database.
+`tests/asgi.py` shortens `KEEPALIVE_SECONDS` and logs `stream_closed` to a file through environment variables.
 `tests/js/htmx-4.0.2/` is htmx from npm, unchanged; pre-commit excludes it.
 Keep a reference to every stream a test opens: the garbage collector finalises a dropped stream at a
 random moment, which closes it and sends `stream_closed`.

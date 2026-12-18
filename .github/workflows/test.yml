@@ -183,6 +183,10 @@ jobs:
       - name: Run the suite with coverage
         run: mise run test
 
+      # The stream through granian, uvicorn and daphne, which run as subprocesses.
+      - name: Run the server tests
+        run: mise run test-server
+
   docs:
     name: Docs
     runs-on: ubuntu-latest
