@@ -1279,7 +1279,7 @@ class ReceiverThreadTest(TransactionTestCase):
         self.assertNotIn(self.request_thread, threads)
 
     def test_a_receiver_keeps_the_requests_language(self):
-        languages: list[str] = []
+        languages: list[str | None] = []
 
         def receiver(sender: Any, **kwargs: Any) -> None:  # noqa: ARG001
             languages.append(translation.get_language())
