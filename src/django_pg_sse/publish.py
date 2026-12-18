@@ -17,7 +17,14 @@ from django.utils.asyncio import async_unsafe
 
 from django_pg_sse import conf
 from django_pg_sse.checks import is_positive_int
-from django_pg_sse.messages import CHANNEL, LINE_BREAK, RESERVED_EVENTS, RESERVED_PREFIX, Owner
+from django_pg_sse.messages import (
+    CHANNEL,
+    LINE_BREAK,
+    RESERVED_EVENT_PREFIX,
+    RESERVED_EVENTS,
+    RESERVED_PREFIX,
+    Owner,
+)
 from django_pg_sse.models import EVENT_MAX_LENGTH, LATEST_MAX_LENGTH, TOPIC_MAX_LENGTH, StreamEvent
 
 # Serialises event writers, so ids become visible in the order they are assigned.
@@ -50,8 +57,8 @@ def broadcast(
 
     Raises ValueError for a topic starting with `_`, a topic over 200 characters, an event name or
     latest key over 100 characters, either with a line break, a `max_age` that is not a positive
-    integer up to 2**31 - 1, and the event names `closed`,
-    `hx:release` and `pg-sse:position`. Raises SynchronousOnlyOperation in a running event loop;
+    integer up to 2**31 - 1, the event names `closed` and `hx:release`,
+    and event names starting with `pg-sse:`. Raises SynchronousOnlyOperation in a running event loop;
     use abroadcast() there.
 
     With `immediate`, raises ImproperlyConfigured without PG_SSE["IMMEDIATE_DATABASE"],
@@ -64,8 +71,8 @@ def broadcast(
     _check_length("An SSE topic", topic, TOPIC_MAX_LENGTH)
     _check_name("An SSE event name", event, EVENT_MAX_LENGTH)
     _check_name("A latest key", latest, LATEST_MAX_LENGTH)
-    if event in RESERVED_EVENTS:
-        raise ValueError(f"The event name {event!r} controls the stream.")
+    if event in RESERVED_EVENTS or event.startswith(RESERVED_EVENT_PREFIX):
+        raise ValueError(f"The event name {event!r} is reserved.")
     if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
         raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
     (_publish_immediately if immediate else _broadcast)(topic, data, event, latest, max_age)

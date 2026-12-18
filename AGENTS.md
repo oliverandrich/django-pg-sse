@@ -23,7 +23,7 @@ src/django_pg_sse/
 ├── checks.py        # system checks E001 to E005, E008 immediate alias, W001 middleware, W002 to W004 pool (--deploy)
 ├── models.py        # StreamEvent, the stored events
 ├── templatetags/pg_sse.py  # sse_attrs and sse_notifications_script
-├── static/django_pg_sse/notifications.js  # shows notification events; tests/test_browser.py runs it in Chromium
+├── static/django_pg_sse/notifications.js  # system and page mode; tests/test_browser.py runs it in Chromium
 ├── management/commands/prune_stream_events.py
 └── presence/        # optional app django_pg_sse.presence, label django_pg_sse_presence
     ├── __init__.py  # Presence, presence_changed, user_identity; present() and apresent() lazily
@@ -124,6 +124,9 @@ src/django_pg_sse/
   `present()` skips the same rows through `GONE`, even before a sweep runs.
 - `present()` reads through `hub_database()` and bypasses routers: a standby refuses UNLOGGED tables.
 - An identity is visible to every reader of the topic, so it must never contain a session key.
+- `notifications.js` checks and records a shown id under the Web Lock `pg-sse:notifications`.
+  `settled()` in `tests/test_browser.py` requests the same lock to wait for those decisions.
+  Web Locks need a secure context, so the browser tests serve `https://pg-sse.test`.
 - `__init__.py` must not import the model at module level. Django imports the package while it
   loads `INSTALLED_APPS`, before models can load.
 

@@ -10,6 +10,20 @@
   `broadcast_json()`, `notify()` and the async variants take the flag too. The default stays on commit.
   The system check `pg_sse.E008` reports an unusable alias. See the new guide "Sending now".
   `check --deploy` warns with `pg_sse.W004` when that alias has no connection pool.
+- **`{% sse_notifications_script mode="page" %}` shows notifications in the page.**
+  Before, every notification went to the Notification API, and nothing showed without permission.
+  In page mode a visible tab dispatches the cancelable DOM event `pg-sse:notification`.
+  The page renders a toast and claims it with `preventDefault()`.
+  A hidden tab with permission uses the Notification API. The default mode `"system"` is unchanged.
+  `broadcast()` now refuses every event name starting with `pg-sse:`, the package's own prefix.
+
+### 🐛 Bug Fixes
+- **Two tabs no longer both show one notification.**
+  Two tabs that received a notification at the same moment both passed the check for shown ids.
+  `notifications.js` now records ids in IndexedDB under a Web Lock.
+  An id stays until the notification's `max_age` ends, instead of among the last 100.
+  A burst therefore no longer pushes out an id that a replay can still deliver.
+  `notify()` adds `max_age` to the JSON for this.
 
 ## 0.6.0 (2026-12-12)
 

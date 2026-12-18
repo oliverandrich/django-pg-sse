@@ -25,10 +25,13 @@ CLOSED_EVENT = "closed"
 CLOSED = f"event: {CLOSED_EVENT}\ndata: \n\n"
 # Carries a stream's position before its first event. A data line is needed: htmx 4 parsers
 # before 4.0.2 drop a message without one, and its id with it.
-POSITION_EVENT = "pg-sse:position"
-# broadcast() refuses these names. hx-sse:close="closed" ends a stream, and htmx 4 releases its
-# connection on hx:release.
-RESERVED_EVENTS = frozenset({CLOSED_EVENT, "hx:release", POSITION_EVENT})
+# broadcast() refuses event names with this prefix; the package names its own events with it.
+# notifications.js dispatches pg-sse:notification as a DOM event, as htmx does for an SSE event.
+RESERVED_EVENT_PREFIX = "pg-sse:"
+POSITION_EVENT = RESERVED_EVENT_PREFIX + "position"
+# broadcast() refuses these names too. hx-sse:close="closed" ends a stream, and htmx 4 releases
+# its connection on hx:release.
+RESERVED_EVENTS = frozenset({CLOSED_EVENT, "hx:release"})
 
 
 @dataclass(frozen=True)
