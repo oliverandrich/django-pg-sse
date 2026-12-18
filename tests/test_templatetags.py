@@ -67,6 +67,19 @@ class SseNotificationsScriptTest(SimpleTestCase):
         html = render("{% sse_notifications_script %}")
         self.assertEqual(html, '<script src="/static/django_pg_sse/notifications.js" defer></script>')
 
+    def test_page_mode_is_a_data_attribute(self):
+        html = render('{% sse_notifications_script mode="page" %}')
+        expected = '<script src="/static/django_pg_sse/notifications.js" data-mode="page" defer></script>'
+        self.assertEqual(html, expected)
+
+    def test_system_mode_renders_the_default_script(self):
+        html = render('{% sse_notifications_script mode="system" %}')
+        self.assertEqual(html, '<script src="/static/django_pg_sse/notifications.js" defer></script>')
+
+    def test_refuses_an_unknown_mode(self):
+        with self.assertRaisesMessage(ValueError, "'toast'"):
+            render('{% sse_notifications_script mode="toast" %}')
+
     def test_the_script_ships_with_the_package(self):
         from django.contrib.staticfiles import finders
 

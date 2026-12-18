@@ -41,7 +41,7 @@ def notify(
     """Send a notification to the streams of `user`, once the current transaction commits.
 
     The event is named "notification" and goes to notification_topic(user). Its JSON holds `id`,
-    `title` and `tag`, plus `body`, `url`, `icon` and `data` when set. `tag` defaults to `id`,
+    `title`, `tag` and `max_age`, plus `body`, `url`, `icon` and `data` when set. `tag` defaults to `id`,
     so tabs that each receive the event show one notification. An explicit `tag` is also the
     latest key, so a replay skips a notification that a newer one with the same tag replaced.
     Reuse a tag only for a notification that replaces the earlier one.
@@ -65,6 +65,8 @@ def notify(
         "id": notification_id,
         "title": title,
         "tag": tag or notification_id,
+        # The page keeps a shown id this long, the time a replay can still deliver it.
+        "max_age": max_age,
         **{key: value for key, value in optional.items() if value},
     }
     broadcast_json(topic, payload, event=EVENT, latest=tag, max_age=max_age, immediate=immediate)

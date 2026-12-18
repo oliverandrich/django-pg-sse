@@ -14,6 +14,8 @@ from django_pg_sse.notifications import notification_topic
 
 register = template.Library()
 
+MODES = ("system", "page")
+
 
 @register.simple_tag(takes_context=True)
 def sse_attrs(
@@ -54,13 +56,23 @@ def sse_attrs(
 
 
 @register.simple_tag
-def sse_notifications_script() -> SafeString:
-    """The script that shows `notification` events with the browser's Notification API.
+def sse_notifications_script(mode: str = "system") -> SafeString:
+    """The script that shows `notification` events.
 
     It works with htmx, which dispatches named SSE events as DOM events.
+    `mode="system"` shows every notification with the browser's Notification API.
+    `mode="page"` dispatches the cancelable DOM event `pg-sse:notification` in a visible tab.
+    A notification no listener claims with preventDefault() goes to the Notification API.
+    A hidden tab with permission uses the Notification API.
     An element with `data-pg-sse-enable-notifications`, such as a hidden button, asks for permission.
-    The tabs of a site share the ids of shown notifications, so a replay shows none twice.
+    The tabs of a site show each notification once, also after a replay.
     Where the browser refuses `new Notification()`, such as Chrome on Android, it uses a
     registered service worker, if the page has one.
+    Raises ValueError for another mode.
     """
-    return format_html('<script src="{}" defer></script>', static("django_pg_sse/notifications.js"))
+    if mode not in MODES:
+        raise ValueError(f"sse_notifications_script takes a mode of {MODES}, not {mode!r}.")
+    src = static("django_pg_sse/notifications.js")
+    if mode == "system":
+        return format_html('<script src="{}" defer></script>', src)
+    return format_html('<script src="{}" data-mode="{}" defer></script>', src, mode)

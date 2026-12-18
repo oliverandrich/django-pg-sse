@@ -33,7 +33,7 @@ class NotifyTest(TestCase):
             self.assertFalse(StreamEvent.objects.exists())
         payload = self.sent_payload()
         # Empty optional fields stay out of the payload.
-        self.assertEqual(set(payload), {"id", "title", "tag"})
+        self.assertEqual(set(payload), {"id", "title", "tag", "max_age"})
         self.assertEqual(payload["title"], "New message")
         self.assertRegex(payload["id"], r"^[0-9a-f]{32}$")
         # Every tab receives the event; one tag lets the browser show one notification.
@@ -47,6 +47,8 @@ class NotifyTest(TestCase):
         first, second = StreamEvent.objects.order_by("id")
         assert first.expires is not None and second.expires is not None
         self.assertAlmostEqual((first.expires - second.expires).total_seconds(), 240, delta=5)
+        # The page keeps the id of a shown notification as long as a replay can deliver it.
+        self.assertEqual([json.loads(event.data)["max_age"] for event in (first, second)], [300, 60])
 
     def test_each_notification_has_its_own_id(self):
         with self.captureOnCommitCallbacks(execute=True):

@@ -207,7 +207,9 @@ class BroadcastTest(TestCase):
     def test_event_names_that_control_the_stream_are_refused(self):
         # hx-sse:close="closed" ends a stream; htmx releases its connection on hx:release.
         # pg-sse:position carries a stream's position before its first event.
-        for name in ("closed", "hx:release", "pg-sse:position"):
+        # htmx would dispatch pg-sse:notification as the DOM event that notifications.js sends.
+        # The package keeps the prefix pg-sse: for names of its own.
+        for name in ("closed", "hx:release", "pg-sse:position", "pg-sse:notification", "pg-sse:next"):
             with self.assertRaises(ValueError, msg=name):
                 publish.broadcast("public:news", "x", event=name)
 
