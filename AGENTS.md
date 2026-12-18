@@ -140,6 +140,7 @@ pre-commit and CI run the locked one, and editor extensions find it in `.venv`.
 
 `docs/` builds with Sphinx, MyST and furo on Read the Docs.
 `docs/index.md` includes the README and groups the pages into Guides, Reference and Background.
+A Home entry above the groups links to the start page.
 The README stays a short entry: features, quickstart, links. Details belong in a guide.
 Its links point to Read the Docs, so they work on GitHub and PyPI.
 `docs/changelog.md` includes CHANGELOG.md.

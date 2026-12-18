@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### 📚 Documentation
+- **A Home entry at the top of the sidebar leads back to the start page.**
+
 ## 0.7.0 (2026-12-18)
 
 ### 🚀 Features
