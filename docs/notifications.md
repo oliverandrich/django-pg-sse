@@ -98,7 +98,7 @@ Page mode also works in a browser without the Notification API.
 
 Page mode suits feedback on the user's own action, such as "Import finished" after a click.
 It also reaches users who never grant permission.
-`broadcast()` refuses event names starting with `pg-sse:`, so a stream cannot dispatch a forged one.
+`broadcast()` refuses the event name `pg-sse:notification`, so a stream cannot dispatch a forged one.
 
 ## One notification per browser
 
