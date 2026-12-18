@@ -15,7 +15,12 @@
   In page mode a visible tab dispatches the cancelable DOM event `pg-sse:notification`.
   The page renders a toast and claims it with `preventDefault()`.
   A hidden tab with permission uses the Notification API. The default mode `"system"` is unchanged.
-  `broadcast()` now refuses every event name starting with `pg-sse:`, the package's own prefix.
+  `broadcast()` refuses the event name `pg-sse:notification`, so a stream cannot dispatch a forged one.
+
+### ⚠️ Deprecations
+- **0.8.0 refuses every event name starting with `pg-sse:`.**
+  The package names its own events with this prefix.
+  In 0.7.0 `broadcast()` emits a `DeprecationWarning` for such a name and sends the event.
 
 ### 🐛 Bug Fixes
 - **Two tabs no longer both show one notification.**
