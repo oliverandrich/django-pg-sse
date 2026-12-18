@@ -3,7 +3,7 @@
 import contextlib
 import functools
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth.base_user import AbstractBaseUser
@@ -13,7 +13,6 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, connections, transaction
 from django.db.transaction import TransactionManagementError
 from django.http import HttpRequest
-from django.utils.asyncio import async_unsafe
 
 from django_pg_sse import conf
 from django_pg_sse.checks import is_positive_int
@@ -26,6 +25,16 @@ from django_pg_sse.messages import (
     Owner,
 )
 from django_pg_sse.models import EVENT_MAX_LENGTH, LATEST_MAX_LENGTH, TOPIC_MAX_LENGTH, StreamEvent
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    # django-types declares async_unsafe as (Any) -> Any. A type checker reads this module with
+    # the stubs of the project that installs it, so the decorated functions would lose their
+    # signatures there. Django's decorator keeps the signature at runtime.
+    def async_unsafe[**P, R](message: Callable[P, R]) -> Callable[P, R]: ...
+else:
+    from django.utils.asyncio import async_unsafe
 
 # Serialises event writers, so ids become visible in the order they are assigned.
 # Replay after Last-Event-ID would skip an event whose smaller id committed late.
