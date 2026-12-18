@@ -44,6 +44,10 @@ description = "Run the browser tests of notifications.js in Chromium"
 # The default addopts deselect them; a later -m overrides it.
 run = "uv run pytest -m browser"
 
+[tasks."test-server"]
+description = "Run the stream through granian, uvicorn and daphne against PostgreSQL"
+run = "uv run --group server pytest -m server"
+
 [tasks."test-all"]
 description = "Run the full Python/Django matrix via tox"
 # tox 4.67.14 removed tox.config.of_type._PLACE_HOLDER, which tox-gh-actions 3.5.0 imports.

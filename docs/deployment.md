@@ -50,6 +50,7 @@ daphne myproject.asgi:application
 
 Each worker process runs one event loop.
 Each event loop runs one hub.
+The package's tests run a stream through each of them: delivery, keepalive, close and shutdown.
 
 ### Shutdown
 
@@ -60,6 +61,8 @@ Give them a limit:
 
 - granian: `--workers-kill-timeout 10`, or `GRANIAN_WORKERS_KILL_TIMEOUT`.
 - uvicorn: `--timeout-graceful-shutdown 10`.
+
+daphne ends open streams when it stops and needs no limit.
 
 The browsers reconnect to the new workers and replay what they missed.
 
