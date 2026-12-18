@@ -8,11 +8,14 @@ from typing import Any
 from asgiref.sync import sync_to_async
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sessions.backends.base import SessionBase
+from django.core.exceptions import ImproperlyConfigured
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import connection, transaction
+from django.db import connection, connections, transaction
+from django.db.transaction import TransactionManagementError
 from django.http import HttpRequest
 from django.utils.asyncio import async_unsafe
 
+from django_pg_sse import conf
 from django_pg_sse.checks import is_positive_int
 from django_pg_sse.messages import CHANNEL, LINE_BREAK, RESERVED_EVENTS, RESERVED_PREFIX, Owner
 from django_pg_sse.models import EVENT_MAX_LENGTH, LATEST_MAX_LENGTH, TOPIC_MAX_LENGTH, StreamEvent
@@ -27,10 +30,15 @@ MAX_AGE_LIMIT = 2**31 - 1
 # async_unsafe: from a running event loop, the robust on_commit callback could only log the
 # failure, and the event would be lost; the a* variants below serve async code.
 @async_unsafe
-def broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None) -> None:
+def broadcast(
+    topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None, *, immediate: bool = False
+) -> None:
     """Send `data` to every stream subscribed to `topic`, once the current transaction commits.
 
-    A rollback sends nothing. htmx swaps `data` as HTML. With a name in `event`, htmx dispatches
+    A rollback sends nothing. With `immediate`, the event is stored and sent now, through the
+    alias PG_SSE["IMMEDIATE_DATABASE"], whatever becomes of the current transaction.
+
+    htmx swaps `data` as HTML. With a name in `event`, htmx dispatches
     a DOM event of that name instead, and `data` may be any text.
 
     `latest` marks a snapshot, such as an online list that replaces the previous one.
@@ -45,6 +53,10 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age:
     integer up to 2**31 - 1, and the event names `closed`,
     `hx:release` and `pg-sse:position`. Raises SynchronousOnlyOperation in a running event loop;
     use abroadcast() there.
+
+    With `immediate`, raises ImproperlyConfigured without PG_SSE["IMMEDIATE_DATABASE"],
+    TransactionManagementError while that alias is inside atomic(), and DatabaseError when the
+    write fails, such as after waiting PG_SSE["QUERY_TIMEOUT"] seconds for the publish lock.
     """
     if topic.startswith(RESERVED_PREFIX):
         raise ValueError(f"Topics starting with {RESERVED_PREFIX!r} are reserved.")
@@ -56,11 +68,13 @@ def broadcast(topic: str, data: str, event: str = "", latest: str = "", max_age:
         raise ValueError(f"The event name {event!r} controls the stream.")
     if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
         raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
-    _broadcast(topic, data, event, latest, max_age)
+    (_publish_immediately if immediate else _broadcast)(topic, data, event, latest, max_age)
 
 
 @async_unsafe
-def broadcast_json(topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None) -> None:
+def broadcast_json(
+    topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None, immediate: bool = False
+) -> None:
     """Send `value` as JSON in an event named `event`, like broadcast().
 
     DjangoJSONEncoder encodes it, so dates, decimals and UUIDs work.
@@ -73,7 +87,7 @@ def broadcast_json(topic: str, value: Any, *, event: str, latest: str = "", max_
         raise ValueError("broadcast_json() needs an event name.")
     # allow_nan=False: JSON.parse() in the browser rejects NaN and Infinity.
     data = json.dumps(value, cls=DjangoJSONEncoder, separators=(",", ":"), allow_nan=False)
-    broadcast(topic, data, event, latest, max_age)
+    broadcast(topic, data, event, latest, max_age, immediate=immediate)
 
 
 def _check_length(label: str, value: str, limit: int) -> None:
@@ -103,13 +117,38 @@ def _publish(topic: str, data: str, event: str, latest: str, max_age: int | None
     # failed statement from aborting that transaction.
     savepoint = transaction.atomic() if connection.in_atomic_block else contextlib.nullcontext()
     with savepoint, connection.cursor() as cursor:
-        cursor.execute(_publish_sql(), [PUBLISH_LOCK_KEY, topic, event, data, latest, max_age, CHANNEL])
+        cursor.execute(_publish_sql(), _publish_params(topic, data, event, latest, max_age))
+
+
+def _publish_immediately(topic: str, data: str, event: str, latest: str, max_age: int | None) -> None:
+    # pg_notify and the row reach others only when the session's transaction commits,
+    # so an event outside the caller's transaction needs a session of its own.
+    alias = conf.get("IMMEDIATE_DATABASE")
+    if alias is None:
+        raise ImproperlyConfigured('immediate=True needs PG_SSE["IMMEDIATE_DATABASE"], a second alias of the database.')
+    database = connections[alias]
+    if database.in_atomic_block:
+        raise TransactionManagementError(f"immediate=True writes through {alias!r}, which is inside atomic().")
+    # The caller's transaction may hold the publish lock, as a TestCase with captureOnCommitCallbacks
+    # does. Waiting for it from the same thread would never end.
+    lock_timeout = f"{max(1, round(conf.get('QUERY_TIMEOUT') * 1000))}ms"
+    # E008 keeps the alias in autocommit, so the statement is its own transaction.
+    with database.cursor() as cursor:
+        cursor.execute(
+            _publish_sql(lock_timeout=True), [lock_timeout, *_publish_params(topic, data, event, latest, max_age)]
+        )
+
+
+def _publish_params(topic: str, data: str, event: str, latest: str, max_age: int | None) -> list[Any]:
+    return [PUBLISH_LOCK_KEY, topic, event, data, latest, max_age, CHANNEL]
 
 
 @functools.cache
-def _publish_sql() -> str:
+def _publish_sql(*, lock_timeout: bool = False) -> str:
     """One statement: lock, store and notify.
 
+    With `lock_timeout`, a first parameter sets lock_timeout for the statement's transaction.
+    `locked` reads from `timeout`, so the setting applies before the lock is requested.
     The INSERT reads from `locked`, so the event takes its id under the lock.
     The statement's transaction holds the lock until it commits.
     clock_timestamp() runs under the lock, unlike now(), which is read when the transaction starts.
@@ -117,8 +156,11 @@ def _publish_sql() -> str:
     The payload matches notify_payload().
     """
     table = connection.ops.quote_name(StreamEvent._meta.db_table)
+    timeout = "timeout AS (SELECT set_config('lock_timeout', %s, true))," if lock_timeout else ""
+    source = "FROM timeout" if lock_timeout else ""
     return f"""
-        WITH locked AS (SELECT pg_advisory_xact_lock(%s)),
+        WITH {timeout}
+        locked AS (SELECT pg_advisory_xact_lock(%s) {source}),
         stored AS (
             INSERT INTO {table} (topic, event, data, latest, created, expires)
             SELECT %s, %s, %s, %s, clock_timestamp(),
@@ -154,14 +196,18 @@ def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase 
 
 
 # The sync functions use the database connection, so they run in Django's sync thread.
-async def abroadcast(topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None) -> None:
+async def abroadcast(
+    topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None, *, immediate: bool = False
+) -> None:
     """broadcast() for async code. It runs in Django's sync thread and raises what broadcast() raises."""
-    await sync_to_async(broadcast)(topic, data, event, latest, max_age)
+    await sync_to_async(broadcast)(topic, data, event, latest, max_age, immediate=immediate)
 
 
-async def abroadcast_json(topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None) -> None:
+async def abroadcast_json(
+    topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None, immediate: bool = False
+) -> None:
     """broadcast_json() for async code. It raises what broadcast_json() raises."""
-    await sync_to_async(broadcast_json)(topic, value, event=event, latest=latest, max_age=max_age)
+    await sync_to_async(broadcast_json)(topic, value, event=event, latest=latest, max_age=max_age, immediate=immediate)
 
 
 async def aclose_streams(*, user: AbstractBaseUser | None = None, session: SessionBase | None = None) -> None:

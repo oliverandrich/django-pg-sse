@@ -36,6 +36,7 @@ def notify(
     tag: str = "",
     max_age: int = MAX_AGE,
     data: dict[str, Any] | None = None,
+    immediate: bool = False,
 ) -> None:
     """Send a notification to the streams of `user`, once the current transaction commits.
 
@@ -46,10 +47,11 @@ def notify(
     Reuse a tag only for a notification that replaces the earlier one.
     A replay skips the notification after `max_age` seconds, five minutes by default.
     `data` carries further JSON for the page's script.
+    `immediate` sends it now, whatever becomes of the current transaction, as broadcast() does.
 
     Raises ValueError for an anonymous or unsaved user, an empty title, a tag over 100 characters
     or with a line break, and a `max_age` that is not a positive integer, besides the cases of
-    broadcast_json().
+    broadcast_json(), which also lists the errors of `immediate`.
     Raises SynchronousOnlyOperation in a running event loop; use anotify() there.
     """
     topic = notification_topic(user)
@@ -65,7 +67,7 @@ def notify(
         "tag": tag or notification_id,
         **{key: value for key, value in optional.items() if value},
     }
-    broadcast_json(topic, payload, event=EVENT, latest=tag, max_age=max_age)
+    broadcast_json(topic, payload, event=EVENT, latest=tag, max_age=max_age, immediate=immediate)
 
 
 async def anotify(
@@ -78,6 +80,9 @@ async def anotify(
     tag: str = "",
     max_age: int = MAX_AGE,
     data: dict[str, Any] | None = None,
+    immediate: bool = False,
 ) -> None:
     """notify() for async code. It runs in Django's sync thread and raises what notify() raises."""
-    await sync_to_async(notify)(user, title, body=body, url=url, icon=icon, tag=tag, max_age=max_age, data=data)
+    await sync_to_async(notify)(
+        user, title, body=body, url=url, icon=icon, tag=tag, max_age=max_age, data=data, immediate=immediate
+    )

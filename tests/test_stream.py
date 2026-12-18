@@ -1295,6 +1295,14 @@ class ReceiverThreadTest(TransactionTestCase):
         signals.close_connection()
         self.assertEqual(open_aliases(), [])
 
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+    def test_close_connection_closes_the_immediate_alias(self):
+        # A sync receiver that sends with immediate=True opens it.
+        for alias in ("default", "direct"):
+            connections[alias].ensure_connection()
+        signals.close_connection()
+        self.assertEqual(open_aliases(), [])
+
     def test_close_connection_leaves_an_atomic_block_open(self):
         # close() would roll the block back and drop its on_commit callbacks, such as a broadcast.
         with transaction.atomic(), transaction.atomic(using="direct"):
@@ -1349,6 +1357,32 @@ class HubDatabaseAliasTest(StreamTestCase):
             with self.assertLogs(hub_module.logger, "ERROR"):
                 self.assertTrue(await hub_module._verify_database())
 
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+    async def test_an_immediate_alias_on_another_database_is_logged(self):
+        # Events sent with immediate=True go through that alias; the hub would hear none of them.
+        direct = connections["direct"].settings_dict
+        with mock.patch.dict(direct, NAME="postgres"), self.assertLogs(hub_module.logger, "ERROR") as logs:
+            self.assertTrue(await hub_module._verify_database())
+        self.assertIn("'direct'", logs.output[0])
+
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct", "QUERY_TIMEOUT": 0.6})
+    async def test_the_comparison_connects_to_both_sides_at_once(self):
+        # Both connects share one QUERY_TIMEOUT; one after the other they would exceed it.
+        connect = psycopg.AsyncConnection.connect
+
+        async def slow_connect(**params: Any) -> hub_module.Connection:
+            await asyncio.sleep(0.4)
+            return await connect(**params)
+
+        with mock.patch.object(psycopg.AsyncConnection, "connect", slow_connect):
+            with self.assertNoLogs(hub_module.logger, "WARNING"):
+                self.assertTrue(await hub_module._verify_database())
+
+    @override_settings(PG_SSE={"DATABASE": "direct", "IMMEDIATE_DATABASE": "direct"})
+    async def test_an_immediate_alias_on_the_same_database_logs_nothing(self):
+        with self.assertNoLogs(hub_module.logger, "WARNING"):
+            self.assertTrue(await hub_module._verify_database())
+
     @override_settings(PG_SSE={"DATABASE": "direct"})
     async def test_a_hub_on_the_same_database_logs_nothing(self):
         with self.assertNoLogs(hub_module.logger, "WARNING"):
@@ -1374,6 +1408,38 @@ class HubDatabaseAliasTest(StreamTestCase):
 
         with mock.patch.object(hub_module, "_verify_database", slow):
             await asyncio.wait_for(self.open_stream("public:news"), 5)
+
+
+@override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+class ImmediateDeliveryTest(StreamTestCase):
+    databases = {"default", "direct"}
+
+    @stops_the_hub
+    async def test_a_stream_receives_an_immediate_event_while_the_transaction_is_open(self):
+        stream = await self.open_stream("public:news")
+        received = threading.Event()
+
+        def fail_after_delivery() -> None:
+            try:
+                with contextlib.suppress(RuntimeError), transaction.atomic():
+                    publish.broadcast("public:news", "<p>dropped</p>")
+                    publish.broadcast("public:news", "<p>failed</p>", immediate=True)
+                    # The transaction stays open until the stream has the event.
+                    if not received.wait(5):
+                        raise AssertionError("The stream did not receive the event in time.")
+                    raise RuntimeError
+            finally:
+                connections.close_all()
+
+        # Its own thread: the shared sync thread would block until the transaction ends.
+        sending = asyncio.ensure_future(sync_to_async(fail_after_delivery, thread_sensitive=False)())
+        message = await self.next_message(stream)
+        received.set()
+        await sending
+        self.assertIn("<p>failed</p>", message)
+        await sync_to_async(publish.broadcast)("public:news", "<p>after</p>")
+        # The rolled-back event never arrives.
+        self.assertIn("<p>after</p>", await self.next_message(stream))
 
 
 class HubConnectionOptionsTest(TransactionTestCase):

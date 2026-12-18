@@ -9,7 +9,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from typing import Any, LiteralString, overload
 
 import psycopg
-from django.db import DEFAULT_DB_ALIAS, connections
+from django.db import connections
 from django.db.backends.base.base import BaseDatabaseWrapper
 from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
@@ -408,31 +408,47 @@ async def _fetch(
 
 
 async def _verify_database() -> bool:
-    """Log an error if the hub reaches another database than default, which broadcast() writes to.
+    """Log an error for each alias that writes events but reaches another database than the hub.
 
+    These are default, which broadcast() writes to, and PG_SSE["IMMEDIATE_DATABASE"].
     Return whether the comparison finished. A clone of the same cluster passes, because it keeps
     its system_identifier.
     """
-    if conf.get("DATABASE") == DEFAULT_DB_ALIAS:
+    writers = conf.aliases() - {conf.get("DATABASE")}
+    if not writers:
         return True
-    query = "SELECT current_database(), (SELECT system_identifier FROM pg_control_system())"
+    aliases = sorted(writers)
     try:
+        # One QUERY_TIMEOUT covers every side, so the sides connect at once.
         async with _within(conf.get("QUERY_TIMEOUT"), "The comparison did not finish in time."):
-            async with await _connect() as hub:
-                hub_side = await (await hub.execute(query)).fetchone()
-            params = connect_params(connections[DEFAULT_DB_ALIAS])
-            async with await psycopg.AsyncConnection.connect(**params, autocommit=True) as default:
-                default_side = await (await default.execute(query)).fetchone()
+            # return_exceptions: every side ends, so no failed task goes unretrieved.
+            sides = await asyncio.gather(*map(_database_identity, [None, *aliases]), return_exceptions=True)
+            if errors := [side for side in sides if isinstance(side, BaseException)]:
+                raise errors[0]
     except psycopg.Error:
-        logger.warning("Could not compare the hub's database with default; retrying after a reconnect.", exc_info=True)
+        logger.warning("Could not compare the hub's database; retrying after a reconnect.", exc_info=True)
         return False
-    if hub_side != default_side:
-        logger.error(
-            "PG_SSE['DATABASE'] reaches %s, but default reaches %s; streams will receive no events.",
-            hub_side,
-            default_side,
-        )
+    hub_side, *writer_sides = sides
+    for alias, side in zip(aliases, writer_sides, strict=True):
+        if side != hub_side:
+            logger.error(
+                "PG_SSE['DATABASE'] reaches %s, but %r reaches %s; streams will receive no events written there.",
+                hub_side,
+                alias,
+                side,
+            )
     return True
+
+
+async def _database_identity(alias: str | None) -> Any:
+    """The database name and cluster id that a new connection to `alias` reaches, the hub's for None."""
+    if alias is None:
+        connecting = _connect()
+    else:
+        connecting = psycopg.AsyncConnection.connect(**connect_params(connections[alias]), autocommit=True)
+    async with await connecting as conn:
+        query = "SELECT current_database(), (SELECT system_identifier FROM pg_control_system())"
+        return await (await conn.execute(query)).fetchone()
 
 
 async def _check(listening: Connection) -> None:

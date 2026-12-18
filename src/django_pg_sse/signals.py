@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from asgiref.sync import SyncToAsync, sync_to_async
-from django.db import DEFAULT_DB_ALIAS, connections
+from django.db import connections
 from django.dispatch import Signal
 from django.http import HttpRequest
 
@@ -66,12 +66,12 @@ def outside_request_thread() -> contextvars.Context:
 
 
 def close_connection() -> None:
-    """Close the calling thread's connections to default and PG_SSE["DATABASE"].
+    """Close the calling thread's connections to default, PG_SSE["DATABASE"] and PG_SSE["IMMEDIATE_DATABASE"].
 
     Run it in that thread through sync_to_async. With Django's pool, closing returns a connection
     to the pool; without one, it disconnects. A connection in an atomic block stays open.
     """
-    for alias in {DEFAULT_DB_ALIAS, conf.get("DATABASE")}:
+    for alias in conf.aliases():
         # connections[alias] is the calling thread's connection, not the event loop's.
         database = connections[alias]
         # close() would roll the block back and drop its on_commit callbacks, such as a broadcast.

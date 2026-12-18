@@ -1,8 +1,10 @@
 import json
 from typing import Any
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import SimpleTestCase, TestCase
+from django.db import transaction
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 
 from django_pg_sse import notifications
 from django_pg_sse.models import StreamEvent
@@ -98,3 +100,19 @@ class NotifyTest(TestCase):
         for tag in ("t" * 101, "chat\n1"):
             with self.assertRaisesRegex(ValueError, "notification tag", msg=tag):
                 notifications.notify(self.user, "Hi", tag=tag)
+
+
+@override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+class ImmediateNotifyTest(TransactionTestCase):
+    databases = {"default", "direct"}
+    user = User(pk=7)
+
+    def test_an_immediate_notification_survives_a_rollback(self):
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            notifications.notify(self.user, "Import failed", immediate=True)
+            async_to_sync(notifications.anotify)(self.user, "Also failed", immediate=True)
+            notifications.notify(self.user, "Imported")
+            raise RuntimeError
+        sent = StreamEvent.objects.order_by("id").values_list("data", flat=True)
+        titles = [json.loads(data)["title"] for data in sent]
+        self.assertEqual(titles, ["Import failed", "Also failed"])

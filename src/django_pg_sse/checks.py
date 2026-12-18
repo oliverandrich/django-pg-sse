@@ -25,14 +25,14 @@ def is_positive_number(value: Any) -> bool:
 
 # Django passes both arguments by keyword, so they keep their names although the checks ignore them.
 def check_postgresql(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
-    """pg_sse.E001: the default database and the hub's database must be PostgreSQL."""
+    """pg_sse.E001: default, the hub's database and the immediate database must be PostgreSQL."""
     # LISTEN/NOTIFY and advisory locks exist only in PostgreSQL.
     return [
         Error(
             f"django-pg-sse needs PostgreSQL, but the database {alias!r} is {connections[alias].vendor}.",
             id="pg_sse.E001",
         )
-        for alias in _aliases()
+        for alias in sorted(conf.aliases())
         if connections[alias].vendor != "postgresql"
     ]
 
@@ -40,9 +40,35 @@ def check_postgresql(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> 
 def check_hub_database(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E005: PG_SSE["DATABASE"] must name an alias in DATABASES."""
     alias = conf.get("DATABASE")
-    if _defined(alias):
+    if conf.defined(alias):
         return []
     return [Error(f'PG_SSE["DATABASE"] names {alias!r}, which DATABASES does not define.', id="pg_sse.E005")]
+
+
+def check_immediate_database(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
+    """pg_sse.E008: PG_SSE["IMMEDIATE_DATABASE"] must be None or a second alias in autocommit."""
+    alias = conf.get("IMMEDIATE_DATABASE")
+    if alias is None:
+        return []
+    if not conf.defined(alias):
+        problem = "which DATABASES does not define"
+    elif alias == DEFAULT_DB_ALIAS:
+        # An immediate send must leave the caller's transaction, which runs on default.
+        problem = "whose transaction is the caller's"
+    elif connections[alias].settings_dict["ATOMIC_REQUESTS"]:
+        # Each view would then run inside a transaction on this alias too.
+        problem = "which sets ATOMIC_REQUESTS"
+    elif not connections[alias].settings_dict["AUTOCOMMIT"]:
+        problem = "which turns AUTOCOMMIT off"
+    else:
+        return []
+    return [
+        Error(
+            f'PG_SSE["IMMEDIATE_DATABASE"] names {alias!r}, {problem}.',
+            hint="Name a second alias of the same database, without ATOMIC_REQUESTS, or the hub's alias.",
+            id="pg_sse.E008",
+        )
+    ]
 
 
 def check_stream_connections(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
@@ -90,21 +116,23 @@ def check_middleware(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> 
 
 
 def check_connection_pool(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
-    """pg_sse.W002 for default, W003 for PG_SSE["DATABASE"], with check --deploy: use Django's pool.
+    """pg_sse.W002, W003 and W004, with check --deploy: use Django's pool.
 
+    W002 is for default, W003 for PG_SSE["DATABASE"], W004 for PG_SSE["IMMEDIATE_DATABASE"].
+    An alias that is also the hub's gets W003 alone.
     Under ASGI each request's sync code runs in a thread of its own, and Django advises a pool.
     django-pg-sse closes the signal receivers' connections after each signal.
     Without a pool, both open a new PostgreSQL connection each time.
-    Two ids let a project behind PgBouncer silence default alone.
+    Separate ids let a project behind PgBouncer silence default alone.
     """
     return [
         Warning(
             f"The database {alias!r} has no connection pool; under ASGI its connections are not reused.",
             hint=f'Set DATABASES[{alias!r}]["OPTIONS"]["pool"] to True; it needs psycopg[pool] '
             "and CONN_MAX_AGE 0. Silence this check if a PgBouncer in transaction mode pools this alias.",
-            id="pg_sse.W002" if alias == DEFAULT_DB_ALIAS else "pg_sse.W003",
+            id=check_id,
         )
-        for alias in _aliases()
+        for alias, check_id in _pool_check_ids().items()
         # check_postgresql() reports another database; only PostgreSQL has the pool option.
         if connections[alias].vendor == "postgresql" and not _has_pool(alias)
     ]
@@ -116,17 +144,17 @@ def _has_pool(alias: str) -> bool:
     return bool(options.get("pool"))
 
 
-def _aliases() -> list[str]:
-    """default and the hub's alias, if DATABASES defines it; check_hub_database() reports it otherwise."""
-    aliases = {DEFAULT_DB_ALIAS}
-    if _defined(hub := conf.get("DATABASE")):
-        aliases.add(hub)
-    return sorted(aliases)
-
-
-def _defined(alias: Any) -> bool:
-    # A dict in place of the alias name would make `in connections` raise TypeError.
-    return isinstance(alias, str) and alias in connections
+def _pool_check_ids() -> dict[str, str]:
+    """The pool warning's id for each defined alias; the first setting naming an alias wins."""
+    ids: dict[str, str] = {}
+    for alias, check_id in (
+        (DEFAULT_DB_ALIAS, "pg_sse.W002"),
+        (conf.get("DATABASE"), "pg_sse.W003"),
+        (conf.get("IMMEDIATE_DATABASE"), "pg_sse.W004"),
+    ):
+        if conf.defined(alias):
+            ids.setdefault(alias, check_id)
+    return ids
 
 
 def _positive_int_setting(name: str, check_id: str) -> list[CheckMessage]:

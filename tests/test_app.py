@@ -73,6 +73,37 @@ class CheckTest(SimpleTestCase):
         with override_settings(PG_SSE={"DATABASE": "direct"}):
             self.assertEqual(checks.check_hub_database(None), [])
 
+    def test_the_immediate_database_is_optional(self):
+        with override_settings(PG_SSE={}):
+            self.assertEqual(checks.check_immediate_database(None), [])
+        with override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"}):
+            self.assertEqual(checks.check_immediate_database(None), [])
+
+    def test_the_immediate_database_must_be_a_second_alias_in_autocommit(self):
+        direct = connections["direct"].settings_dict
+        cases = [
+            ({"IMMEDIATE_DATABASE": "missing"}, {}),
+            ({"IMMEDIATE_DATABASE": {"NAME": "app"}}, {}),
+            # default holds the caller's transaction, which an immediate send must not join.
+            ({"IMMEDIATE_DATABASE": "default"}, {}),
+            # A copy of default's settings carries ATOMIC_REQUESTS, which wraps each view.
+            ({"IMMEDIATE_DATABASE": "direct"}, {"ATOMIC_REQUESTS": True}),
+            ({"IMMEDIATE_DATABASE": "direct"}, {"AUTOCOMMIT": False}),
+        ]
+        for pg_sse, alias_settings in cases:
+            with override_settings(PG_SSE=pg_sse), mock.patch.dict(direct, alias_settings):
+                errors = checks.check_immediate_database(None) + checks.check_postgresql(None)
+            self.assertEqual([error.id for error in errors], ["pg_sse.E008"], (pg_sse, alias_settings))
+
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+    def test_the_immediate_database_must_be_postgresql(self):
+        with mock.patch.object(connections["direct"], "vendor", "sqlite"):
+            errors = checks.check_postgresql(None)
+        self.assertEqual([error.id for error in errors], ["pg_sse.E001"])
+
+    def test_the_immediate_database_check_is_registered(self):
+        self.assertIn(checks.check_immediate_database, registry.get_checks())
+
     def test_a_missing_authentication_middleware_is_a_warning(self):
         middleware = [m for m in settings.MIDDLEWARE if not m.endswith("AuthenticationMiddleware")]
         with override_settings(MIDDLEWARE=middleware):
@@ -111,6 +142,24 @@ class ConnectionPoolCheckTest(SimpleTestCase):
         with self.pools(default=False, direct=False):
             self.assertEqual([check_id for check_id, _ in self.warnings()], ["pg_sse.W002", "pg_sse.W003"])
         with self.pools(default=True, direct=True):
+            self.assertEqual(self.warnings(), [])
+
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "direct"})
+    def test_the_immediate_alias_without_a_pool_is_w004(self):
+        # close_connection() closes it after every signal; without a pool each send connects anew.
+        with self.pools(default=True, direct=False):
+            self.assertEqual([check_id for check_id, _ in self.warnings()], ["pg_sse.W004"])
+        with self.pools(default=True, direct=True):
+            self.assertEqual(self.warnings(), [])
+
+    @override_settings(PG_SSE={"DATABASE": "direct", "IMMEDIATE_DATABASE": "direct"})
+    def test_an_immediate_alias_shared_with_the_hub_is_w003_once(self):
+        with self.pools(default=True, direct=False):
+            self.assertEqual([check_id for check_id, _ in self.warnings()], ["pg_sse.W003"])
+
+    @override_settings(PG_SSE={"IMMEDIATE_DATABASE": "missing"})
+    def test_an_undefined_immediate_alias_is_left_to_e008(self):
+        with self.pools(default=True):
             self.assertEqual(self.warnings(), [])
 
     @override_settings(PG_SSE={"DATABASE": "missing"})

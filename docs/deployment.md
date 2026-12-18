@@ -142,6 +142,7 @@ DATABASES = {
 
 The pool needs `psycopg[pool]`, and `CONN_MAX_AGE` must stay `0`.
 `manage.py check --deploy` warns with `pg_sse.W002` for `default` and `pg_sse.W003` for the hub's alias.
+It warns with `pg_sse.W004` for `IMMEDIATE_DATABASE`, unless that is the hub's alias.
 A PgBouncer in transaction mode pools for `default`; silence `pg_sse.W002` in `SILENCED_SYSTEM_CHECKS` then.
 A hub alias that bypasses PgBouncer still needs Django's pool, which `pg_sse.W003` reports.
 
@@ -185,6 +186,8 @@ The hub's `LISTEN`, live and stream connections then use `direct`.
 `NOTIFY` works through PgBouncer in transaction mode, because PostgreSQL sends it at commit.
 Both aliases must reach the same database.
 Once the hub listens, it compares `current_database()` and the cluster's `system_identifier` through both.
+It also compares `IMMEDIATE_DATABASE`, if set; see [Sending now](sending-now.md).
+It connects through every alias at once.
 It logs an error at `django_pg_sse.hub` if they differ.
 If the comparison cannot finish, it logs a warning and runs again after the next reconnect.
 A clone of the same cluster, such as a promoted replica, passes the comparison.
@@ -292,15 +295,15 @@ def prune_stream_events():
 | `django_pg_sse.hub` | WARNING | A NOTIFY on the channel had a payload the hub cannot read. |
 | `django_pg_sse.hub` | WARNING | The newest event id fell, such as after a restore. |
 | `django.db.backends.base` | ERROR | Storing an event failed after the commit, and the event is lost. |
-| `django_pg_sse.hub` | ERROR | `PG_SSE["DATABASE"]` reaches another database than `default`. |
-| `django_pg_sse.hub` | WARNING | The hub could not compare its database with `default`. |
+| `django_pg_sse.hub` | ERROR | `PG_SSE["DATABASE"]` reaches another database than `default` or `IMMEDIATE_DATABASE`. |
+| `django_pg_sse.hub` | WARNING | The hub could not compare its database with those aliases. |
 | `django.dispatch` | ERROR | A receiver of `stream_opened`, `stream_closed` or `presence_changed` raised. |
 | `django_pg_sse.presence.tracker` | WARNING | A presence refresh or sweep failed; the next one retries. |
 
 A failed query of an opening stream ends that stream; the ASGI server logs its traceback.
 
-`manage.py check` runs the system checks `pg_sse.E001` to `pg_sse.E005` and `pg_sse.W001`.
-`manage.py check --deploy` adds `pg_sse.W002` and `pg_sse.W003`, which warn about a database without Django's pool.
+`manage.py check` runs the system checks `pg_sse.E001` to `pg_sse.E005`, `pg_sse.E008` and `pg_sse.W001`.
+`manage.py check --deploy` adds `pg_sse.W002` to `pg_sse.W004`, which warn about a database without Django's pool.
 The signals `stream_opened` and `stream_closed` can count open streams, for example as a gauge:
 
 ```python

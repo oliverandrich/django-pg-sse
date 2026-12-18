@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### 🚀 Features
+- **`broadcast(..., immediate=True)` sends an event now, whatever becomes of the transaction.**
+  Before, every event waited for the commit, and a rollback dropped it.
+  An error under `ATOMIC_REQUESTS` or progress inside a long transaction never reached the browser in time.
+  The event is written through the new setting `PG_SSE["IMMEDIATE_DATABASE"]`, a second alias of the database.
+  `broadcast_json()`, `notify()` and the async variants take the flag too. The default stays on commit.
+  The system check `pg_sse.E008` reports an unusable alias. See the new guide "Sending now".
+  `check --deploy` warns with `pg_sse.W004` when that alias has no connection pool.
+
 ## 0.6.0 (2026-12-12)
 
 ### 🐛 Bug Fixes
