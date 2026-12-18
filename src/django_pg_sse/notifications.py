@@ -5,10 +5,9 @@ from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth.base_user import AbstractBaseUser
-from django.utils.asyncio import async_unsafe
 
 from django_pg_sse.models import LATEST_MAX_LENGTH
-from django_pg_sse.publish import _check_name, broadcast_json
+from django_pg_sse.publish import _check_name, async_unsafe, broadcast_json
 
 EVENT = "notification"
 # A notification replayed later than this is no longer news.

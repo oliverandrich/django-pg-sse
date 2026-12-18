@@ -24,6 +24,10 @@
   An id stays until the notification's `max_age` ends, instead of among the last 100.
   A burst therefore no longer pushes out an id that a replay can still deliver.
   `notify()` adds `max_age` to the JSON for this.
+- **`broadcast()`, `broadcast_json()`, `close_streams()` and `notify()` keep their signatures under django-types.**
+  django-types declares Django's `async_unsafe` as `(Any) -> Any`.
+  A project with django-types therefore saw these functions as `Any`, and its type checker accepted any call.
+  `publish.py` now declares the decorator for type checkers with a `ParamSpec`.
 
 ## 0.6.0 (2026-12-12)
 
