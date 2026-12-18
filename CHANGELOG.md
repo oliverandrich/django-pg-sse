@@ -28,6 +28,7 @@
   django-types declares Django's `async_unsafe` as `(Any) -> Any`.
   A project with django-types therefore saw these functions as `Any`, and its type checker accepted any call.
   `publish.py` now declares the decorator for type checkers with a `ParamSpec`.
+- **The package declares the classifier `Typing :: Typed`.** It ships `py.typed` since 0.1.0.
 
 ## 0.6.0 (2026-12-12)
 
