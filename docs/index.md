@@ -33,7 +33,7 @@ api
 ```
 
 ```{toctree}
-:caption: Background
+:caption: Project
 :maxdepth: 2
 :hidden:
 

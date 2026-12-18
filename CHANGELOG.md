@@ -4,6 +4,7 @@
 
 ### 📚 Documentation
 - **A Home entry at the top of the sidebar leads back to the start page.**
+- **The sidebar group Background is now called Project,** as in django-tailwind-cli.
 
 ## 0.7.0 (2026-12-18)
 
