@@ -450,6 +450,23 @@ class BroadcastPresentTest(PresenceTestCase):
         self.assertEqual((event.data, event.event, event.latest), ("last:ada,bob", "online", "online"))
 
     @stops_the_hub
+    async def test_a_failing_render_is_logged_and_a_later_call_sends_again(self):
+        hub_module.get_hub()
+        await sync_to_async(self.insert_present)("ada")
+
+        def failing(readers: list[Presence]) -> str:
+            raise RuntimeError("render failed")
+
+        with self.assertLogs("django_pg_sse", "WARNING") as logs:
+            await abroadcast_present(ROOM, failing)
+            await self.after_the_delay()
+        self.assertIn(f"presence list of {ROOM} failed", logs.output[0])
+        self.assertEqual(tracker.get_tracker().list_senders, {})
+        await abroadcast_present(ROOM, names)
+        await self.after_the_delay()
+        self.assertEqual(await self.stored(), ["ada"])
+
+    @stops_the_hub
     async def test_the_last_list_holds_a_change_another_worker_sent_meanwhile(self):
         hub_module.get_hub()
         await sync_to_async(self.insert_present)("ada")
