@@ -1,6 +1,16 @@
+import asyncio
+import re
+from html import unescape
+from unittest import mock
+from urllib.parse import parse_qs, urlsplit
+
 from django.contrib.auth.models import AnonymousUser, User
+from django.db import transaction
 from django.template import Context, Template, engines
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
+
+from django_pg_sse.messages import EventIds, Owner
+from django_pg_sse.templatetags import pg_sse
 
 
 def render(source: str, user: User | AnonymousUser | None = None, **context: object) -> str:
@@ -9,7 +19,24 @@ def render(source: str, user: User | AnonymousUser | None = None, **context: obj
     return Template("{% load pg_sse %}" + source).render(Context({"request": request, **context}))
 
 
+def connect_url(html: str) -> str:
+    """The stream URL of the `hx-sse:connect` attribute in `html`."""
+    match = re.search(r'hx-sse:connect="([^"]*)"', html)
+    assert match is not None, html
+    return unescape(match.group(1))
+
+
+def rendered_position(html: str, *topics: str) -> int | None:
+    """The render position in `html`'s stream URL, unsigned for an anonymous reader of `topics`."""
+    since = parse_qs(urlsplit(connect_url(html)).query)["since"][0]
+    return EventIds(Owner(()), list(topics)).unsign_position(since)
+
+
 class SseAttrsTest(SimpleTestCase):
+    def setUp(self) -> None:
+        # The render position has a test class of its own.
+        self.enterContext(mock.patch.object(pg_sse, "_position", return_value=None))
+
     def test_renders_the_stream_url_with_every_topic(self):
         html = render('{% sse_attrs "public:news" room %}', room="room:1 & 2")
         self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=room%3A1+%26+2"')
@@ -60,6 +87,46 @@ class SseAttrsTest(SimpleTestCase):
     def test_config_values_are_escaped(self):
         html = render('{% sse_attrs "public:news" config=config %}', config={"x": '"><script>'})
         self.assertNotIn("<script>", html)
+
+
+class RenderPositionTest(SimpleTestCase):
+    def setUp(self) -> None:
+        # The newest event id, which the tag would read from the database.
+        self.enterContext(mock.patch.object(pg_sse, "stream_position", return_value=42))
+
+    def test_the_url_carries_the_position_signed_for_the_owner_and_topics(self):
+        html = render('{% sse_attrs "public:news" %}')
+        self.assertEqual(rendered_position(html, "public:news"), 42)
+        self.assertIsNone(rendered_position(html, "public:other"))
+
+    def test_since_is_the_position_a_view_read_before_its_queries(self):
+        self.assertEqual(rendered_position(render('{% sse_attrs "public:news" since=7 %}'), "public:news"), 7)
+
+    def test_a_missing_since_variable_reads_the_position_itself(self):
+        # A misspelled variable resolves to "", which must not sign an empty position.
+        html = render('{% sse_attrs "public:news" since=misspelled %}')
+        self.assertEqual(rendered_position(html, "public:news"), 42)
+
+    def test_without_a_request_the_url_carries_no_position(self):
+        html = Template('{% load pg_sse %}{% sse_attrs "public:news" %}').render(Context())
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
+
+    def test_in_an_async_context_only_since_adds_a_position(self):
+        async def in_the_event_loop() -> tuple[str, str]:
+            return render('{% sse_attrs "public:news" %}'), render('{% sse_attrs "public:news" since=7 %}')
+
+        without, given = asyncio.run(in_the_event_loop())
+        self.assertNotIn("since=", without)
+        self.assertEqual(rendered_position(given, "public:news"), 7)
+
+
+class BrokenTransactionTest(TestCase):
+    def test_a_broken_transaction_renders_the_url_without_a_position(self):
+        # Such as a view that caught an IntegrityError under ATOMIC_REQUESTS and renders its form again.
+        with transaction.atomic():
+            transaction.set_rollback(True)
+            html = render('{% sse_attrs "public:news" %}')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
 
 
 class SseNotificationsScriptTest(SimpleTestCase):

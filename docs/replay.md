@@ -10,6 +10,38 @@ The events from the time without access then stay unread.
 Run `manage.py prune_stream_events` regularly, for example hourly; it deletes events older than
 `PG_SSE["RETENTION_HOURS"]` (default 24).
 
+## From the render
+
+A page renders its state, such as a chat history, and htmx opens the stream afterwards.
+`{% sse_attrs %}` puts the position the page rendered at into the stream URL as `since`.
+The first connect replays the events after it, so an event sent while the page loads still arrives.
+The position is signed like an event id, for the owner and the topics, and holds for 10 minutes.
+A cached or long-hidden page therefore connects with live events only.
+A reconnect sends `Last-Event-ID`, which takes precedence over `since`.
+
+The tag reads the position when it renders.
+A query that runs before the tag can miss an event that commits between the two.
+A query after the tag can show an event that the replay then sends again.
+For an exact position, read it in the view before the page's queries:
+
+```python
+from django_pg_sse import stream_position
+
+
+def room(request, pk):
+    position = stream_position()
+    messages = list(Message.objects.filter(room=pk))
+    return render(request, "room.html", {"messages": messages, "position": position})
+```
+
+```html+django
+<div {% sse_attrs "room:1" since=position %}></div>
+```
+
+An async view uses `await astream_position()`; the tag cannot query in an async context.
+An event that arrives twice appends twice with `hx-swap-oob="beforeend:..."`.
+Give each rendered item a stable id, such as `id="message-42"`, and swap that id instead.
+
 ## Snapshots
 
 Some events are snapshots that replace the previous one, such as an online list.

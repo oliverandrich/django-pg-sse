@@ -9,7 +9,6 @@ from asgiref.sync import sync_to_async
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.asgi import ASGIRequest
 from django.db import transaction
-from django.db.models import Max
 from django.http import HttpRequest, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
 from django.http.response import HttpResponseBase
 from django.utils.cache import add_never_cache_headers
@@ -28,8 +27,9 @@ from django_pg_sse.messages import (
     digest,
     format_event,
     format_position,
+    session_key_of,
 )
-from django_pg_sse.models import StreamEvent
+from django_pg_sse.publish import stream_position
 from django_pg_sse.signals import StreamInfo, stream_closed, stream_opened
 
 KEEPALIVE_SECONDS: float = 15
@@ -62,7 +62,11 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
         return HttpResponseForbidden()
     owner, authorized_at, ids, info = authorized
     # An unsigned or foreign id resumes nothing; the stream starts with live events.
-    last_event_id = ids.unsign(request.headers.get("Last-Event-ID", ""))
+    if (header := request.headers.get("Last-Event-ID")) is not None:
+        last_event_id = ids.unsign(header)
+    else:
+        # A first connect resumes from the position its page rendered at.
+        last_event_id = ids.unsign_position(request.GET.get("since", ""))
     messages = _with_keepalives(_messages(hub, owner, authorized_at, ids, last_event_id, info))
     response = StreamingHttpResponse(messages, content_type="text/event-stream")
     add_never_cache_headers(response)
@@ -82,22 +86,19 @@ def _authorize(
     """
     # An authenticated stream reads the newest id before the check, since a close may follow it.
     if request.user.is_authenticated and known is None:
-        known = StreamEvent.objects.aggregate(newest=Max("id"))["newest"] or 0
+        known = stream_position()
     can_subscribe = conf.can_subscribe()
     if not all(can_subscribe(request, topic) for topic in topics):
         return None
+    owner = Owner.of_request(request)
     # Anonymous streams have no close topics: close_streams() needs a user or a session login.
     user_pk = session = None
+    authorized_at = 0
     if request.user.is_authenticated:
-        # Token authentication sets request.user without a session.
-        request_session = getattr(request, "session", None)
-        session_key = request_session.session_key if request_session is not None else None
         user_pk = str(request.user.pk)
-        owner = Owner.of(user=user_pk, session=session_key)
+        session_key = session_key_of(request)
         session = digest(session_key) if session_key is not None else None
         authorized_at = known or 0
-    else:
-        owner, authorized_at = Owner(()), 0
     info = StreamInfo(id=uuid.uuid4().hex, user_pk=user_pk, session=session, topics=tuple(topics), request=request)
     return owner, authorized_at, EventIds(owner, topics), info
 

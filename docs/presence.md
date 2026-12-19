@@ -99,6 +99,9 @@ An older list can only go out last if its send takes longer than the delay.
 
 Outside a worker with a running hub, such as in a management command, `abroadcast_present()` sends at once.
 
+A page that renders `present(topic)` itself still receives a list sent before its first connect.
+The [render position](replay.md#from-the-render) replays it, and `latest` limits that to the newest list.
+
 The signal is sent in the ASGI worker that saw the change, once per change across all workers.
 Readers of the topic see presence through the same stream, so `CAN_SUBSCRIBE` also decides who sees it.
 

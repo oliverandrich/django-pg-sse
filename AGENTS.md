@@ -13,7 +13,7 @@ Guidance for coding agents and contributors. Development setup and commit conven
 ```
 src/django_pg_sse/
 ├── messages.py      # SSE format, NOTIFY payloads, Message, Owner, Signal, EventIds; Django only for signing
-├── publish.py       # broadcast(), broadcast_json(), close_streams(), their async variants, the logout receiver
+├── publish.py       # broadcast(), broadcast_json(), close_streams(), stream_position(), async variants, logout receiver
 ├── notifications.py # notify(), anotify(), notification_topic(); JSON events named "notification" on notify:<pk>
 ├── hub.py           # one listener per event loop; fans events out to the loop's streams
 ├── views.py         # the SSE endpoint and its authorisation
@@ -99,6 +99,9 @@ src/django_pg_sse/
   It has a data line, because htmx 4 parsers before 4.0.2 drop a message without one.
   With the queue empty, every event up to that id was sent or is not for the stream.
   Replay needs a validly signed id and no close for the owner after that id.
+- `sse_attrs` adds `since`, the render position signed by `EventIds.sign_position()` with a timestamp.
+  A connect without a `Last-Event-ID` header replays from it, with the same close check as for `Last-Event-ID`.
+  Its salt differs from the event ids', so neither passes for the other. It expires after `POSITION_MAX_AGE`.
 - `views._with_keepalives()` wraps `_messages()` and sends a keepalive after `KEEPALIVE_SECONDS` without output.
   `_messages()` therefore has no keepalive logic of its own; it may wait on anything.
 - `stream_opened` and `stream_closed` come in pairs: `_messages()` sends closed once opened began.

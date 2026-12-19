@@ -11,6 +11,13 @@
 .. autofunction:: django_pg_sse.aclose_streams
 ```
 
+## Render position
+
+```{eval-rst}
+.. autofunction:: django_pg_sse.stream_position
+.. autofunction:: django_pg_sse.astream_position
+```
+
 ## Browser notifications
 
 ```{eval-rst}
