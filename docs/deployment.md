@@ -26,6 +26,8 @@ Any process that can write to the database can send; only the ASGI workers serve
 
 Streams need an ASGI server.
 `manage.py runserver` speaks WSGI and cannot stream an async response.
+Under a WSGI server, the stream view raises `ImproperlyConfigured` and starts no hub.
+The browser gets a 500. With `DEBUG`, Django's error page shows the message; otherwise the logger `django.request` gets it.
 
 Pick one of them.
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+- **The stream view raises `ImproperlyConfigured` under a WSGI server.**
+  Under WSGI, Django reads an async response whole before it sends, so a stream sent nothing.
+  The view also started a hub in the request's event loop, and that hub kept its connections open.
+  The view now refuses the request before it starts a hub.
+  A test that calls `stream()` directly needs a request from `AsyncRequestFactory`; one from `RequestFactory` now raises.
+
 ### 📚 Documentation
 - **A Home entry at the top of the sidebar leads back to the start page.**
 - **The sidebar group Background is now called Project,** as in django-tailwind-cli.
