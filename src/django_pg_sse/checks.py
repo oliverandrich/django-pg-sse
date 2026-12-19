@@ -20,7 +20,12 @@ def is_positive_int(value: Any) -> bool:
 
 def is_positive_number(value: Any) -> bool:
     """Whether `value` is an int or float above 0, excluding bool."""
-    return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
+    return is_non_negative_number(value) and value > 0
+
+
+def is_non_negative_number(value: Any) -> bool:
+    """Whether `value` is an int or float of 0 or more, excluding bool."""
+    return isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
 
 
 # Django passes both arguments by keyword, so they keep their names although the checks ignore them.

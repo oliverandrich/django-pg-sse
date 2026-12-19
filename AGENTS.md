@@ -29,7 +29,7 @@ src/django_pg_sse/
     ├── __init__.py  # Presence, presence_changed, user_identity; present() and apresent() lazily
     ├── tracker.py   # one Tracker per hub: join, leave, heartbeat, sweeps; present()
     ├── models.py    # PresenceEntry in the UNLOGGED table django_pg_sse_presence
-    ├── checks.py    # E006 PRESENCE_TOPICS, E007 PRESENCE_IDENTITY
+    ├── checks.py    # E006 PRESENCE_TOPICS, E007 PRESENCE_IDENTITY, E009 PRESENCE_LIST_DELAY
     └── apps.py      # registers the checks and the stream signal receivers
 ```
 
@@ -117,6 +117,8 @@ src/django_pg_sse/
   A join that resumes after the stop finds `stopped` set and writes nothing.
 - Presence changes for one topic and identity hold an advisory lock, taken in one statement in key order.
   So two workers never both report a join or a leave, and a hash collision cannot deadlock.
+- `abroadcast_present()` coalesces calls per topic in `Tracker.send_list()` and reads `present()` after `PRESENCE_LIST_DELAY`.
+  Without a running hub it sends at once, through `get_hub(create=False)`. `Tracker.stop()` cancels pending sends.
 - `Tracker.join()` registers the stream before it writes, so a cancellation after the commit still leaves.
 - The heartbeat refreshes existing rows with a plain `UPDATE`.
   Only rows it did not find go through the locked `_write()`, which reports their readers as joined.

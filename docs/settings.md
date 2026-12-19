@@ -91,6 +91,16 @@ The default returns `("user:<pk>", {"name": username})` for a logged-in user and
 The system check `pg_sse.E007` reports a value that names no function.
 See [Presence](presence.md#identity).
 
+### `PRESENCE_LIST_DELAY`
+
+Default: `0.5`
+
+Seconds `abroadcast_present()` waits before it reads and sends a topic's list.
+Calls for the topic in that time join one send.
+A longer delay sends fewer lists in a wave of joins and shows each change later.
+The system check `pg_sse.E009` reports a value that is not a number of 0 or more.
+See [Presence](presence.md#showing-who-is-here).
+
 ## Other settings that apply
 
 ### `DATABASES`

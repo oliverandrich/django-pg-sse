@@ -64,19 +64,22 @@ It skips expired rows and rows closed past the grace period, even before a sweep
 
 `presence_changed` is sent when a reader joins or leaves a topic, or opens a stream with a new meta.
 Its arguments are `topic`, `joined`, `left` and `updated`, tuples of `Presence`; only one of them is not empty.
-A receiver renders the new state and broadcasts it to the topic:
+A receiver renders the new state and broadcasts it to the topic with `abroadcast_present()`:
 
 ```python
 from django.dispatch import receiver
 from django.template.loader import render_to_string
-from django_pg_sse import abroadcast
-from django_pg_sse.presence import apresent, presence_changed
+from django_pg_sse.presence import abroadcast_present, presence_changed
+
+
+def render_online(online):
+    return render_to_string("room.html#online", {"online": online})
 
 
 @receiver(presence_changed)
-async def show_who_is_here(sender, topic, joined, left, **kwargs):
-    html = render_to_string("room.html#online", {"online": await apresent(topic)})
-    await abroadcast(topic, html)
+async def show_who_is_here(sender, topic, **kwargs):
+    # latest: a replay sends only the newest list, not each list the tab missed.
+    await abroadcast_present(topic, render_online, latest="online")
 ```
 
 ```html
@@ -86,6 +89,15 @@ async def show_who_is_here(sender, topic, joined, left, **kwargs):
 </ul>
 {% endpartialdef %}
 ```
+
+`abroadcast_present()` passes `present(topic)` to the render function and broadcasts the result.
+With a running hub, as in every receiver, it sends after [`PRESENCE_LIST_DELAY`](settings.md#presence_list_delay), 0.5 seconds by default, and returns at once.
+Further calls for the topic until then join that send; the last call's render function and options apply.
+A wave of joins therefore sends one list per worker, not one per join.
+The list is read after the delay, so once the changes stop the tabs show the current list.
+An older list can only go out last if its send takes longer than the delay.
+
+Outside a worker with a running hub, such as in a management command, `abroadcast_present()` sends at once.
 
 The signal is sent in the ASGI worker that saw the change, once per change across all workers.
 Readers of the topic see presence through the same stream, so `CAN_SUBSCRIBE` also decides who sees it.

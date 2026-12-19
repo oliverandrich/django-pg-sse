@@ -2,7 +2,16 @@
 
 ## Unreleased
 
+### 🚀 Features
+- **`abroadcast_present(topic, render, ...)` broadcasts a topic's rendered presence list.**
+  In a receiver it sends after the new setting `PRESENCE_LIST_DELAY`, 0.5 seconds by default.
+  Calls for the topic meanwhile join that send, so a wave of joins sends one list per worker.
+  The system check `pg_sse.E009` reports an invalid delay.
+
 ### 🐛 Bug Fixes
+- **An outdated online list no longer stays on the tabs.**
+  With the guide's `apresent()` and `abroadcast()`, two workers could send their lists in reverse order.
+  The guide now uses `abroadcast_present()`.
 - **The stream view raises `ImproperlyConfigured` under a WSGI server.**
   Under WSGI, Django reads an async response whole before it sends, so a stream sent nothing.
   The view also started a hub in the request's event loop, and that hub kept its connections open.

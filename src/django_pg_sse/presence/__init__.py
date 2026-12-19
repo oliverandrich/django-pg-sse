@@ -7,9 +7,9 @@ from django.dispatch import Signal
 from django.http import HttpRequest
 
 if TYPE_CHECKING:
-    from django_pg_sse.presence.tracker import apresent, present
+    from django_pg_sse.presence.tracker import abroadcast_present, apresent, present
 
-__all__ = ["Presence", "apresent", "presence_changed", "present", "user_identity"]
+__all__ = ["Presence", "abroadcast_present", "apresent", "presence_changed", "present", "user_identity"]
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ def user_identity(request: HttpRequest) -> tuple[str, dict[str, Any]] | None:
 
 def __getattr__(name: str) -> Any:
     # tracker imports the model, which Django cannot load while it imports INSTALLED_APPS.
-    if name in {"present", "apresent"}:
+    if name in {"present", "apresent", "abroadcast_present"}:
         from django_pg_sse.presence import tracker
 
         return getattr(tracker, name)
