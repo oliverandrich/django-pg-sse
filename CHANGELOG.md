@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-19)
 
 ### 💥 Breaking Changes
 - **`broadcast()` refuses every event name starting with `pg-sse:`.**
