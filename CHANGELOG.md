@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 💥 Breaking Changes
+- **`broadcast()` refuses every event name starting with `pg-sse:`.**
+  The package names its own events with this prefix. 0.7.0 announced the change with a `DeprecationWarning`.
+  Such a name now raises `ValueError`, like the other reserved names.
+
 ### 🚀 Features
 - **A page receives the events sent between its render and its first connect.**
   `sse_attrs` adds the position the page rendered at to the stream URL, signed for the owner and topics.

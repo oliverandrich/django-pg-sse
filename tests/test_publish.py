@@ -212,20 +212,15 @@ class BroadcastTest(TestCase):
             with self.assertRaises(ValueError, msg=name):
                 publish.broadcast("public:news", "x", event=name)
 
-    def test_other_names_with_the_package_prefix_are_deprecated(self):
-        # 0.7.0 announces that 0.8.0 refuses the whole prefix pg-sse:.
+    def test_every_name_with_the_package_prefix_is_refused(self):
+        # The package names its own events pg-sse:; 0.7.0 announced that 0.8.0 refuses the prefix.
         with self.captureOnCommitCallbacks(execute=True):
-            with self.assertWarnsRegex(DeprecationWarning, "'pg-sse:next'.*0.8.0") as caught:
-                publish.broadcast("public:news", "x", event="pg-sse:next")
-        # The warning points at the caller, not at the package.
-        self.assertEqual(caught.filename, __file__)
-        self.assertEqual(StreamEvent.objects.get().event, "pg-sse:next")
-
-    def test_the_deprecation_points_at_the_caller_of_broadcast_json(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            with self.assertWarns(DeprecationWarning) as caught:
-                publish.broadcast_json("public:news", {}, event="pg-sse:next")
-        self.assertEqual(caught.filename, __file__)
+            for name in ("pg-sse:next", "pg-sse:"):
+                with self.assertRaises(ValueError, msg=name):
+                    publish.broadcast("public:news", "x", event=name)
+                with self.assertRaises(ValueError, msg=name):
+                    publish.broadcast_json("public:news", {}, event=name)
+        self.assertFalse(StreamEvent.objects.exists())
 
     def test_a_failed_publish_is_logged_not_raised(self):
         # The caller's transaction has committed; a 500 would invite a duplicate retry.

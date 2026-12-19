@@ -3,12 +3,8 @@
 import contextlib
 import functools
 import json
-import sys
-import warnings
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import django.utils.asyncio
 from asgiref.sync import sync_to_async
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sessions.backends.base import SessionBase
@@ -41,23 +37,6 @@ if TYPE_CHECKING:
 else:
     from django.utils.asyncio import async_unsafe
 
-# A warning points past these files to the caller: the package, and the async_unsafe wrapper
-# between broadcast_json(), notify() and broadcast().
-_PACKAGE_FRAMES = (str(Path(__file__).parent), django.utils.asyncio.__file__)
-
-
-def _caller_level() -> int:
-    """The stacklevel, for a warnings.warn() in the calling function, of the first frame outside the package.
-
-    warnings.warn(skip_file_prefixes=...) does not skip the frame right above its caller,
-    which is the async_unsafe wrapper here.
-    """
-    frame, level = sys._getframe(1), 1
-    while frame.f_back is not None and frame.f_code.co_filename.startswith(_PACKAGE_FRAMES):
-        frame, level = frame.f_back, level + 1
-    return level
-
-
 # Serialises event writers, so ids become visible in the order they are assigned.
 # Replay after Last-Event-ID would skip an event whose smaller id committed late.
 PUBLISH_LOCK_KEY = int.from_bytes(b"sse-emit", signed=True)
@@ -88,9 +67,8 @@ def broadcast(
 
     Raises ValueError for a topic starting with `_`, a topic over 200 characters, an event name or
     latest key over 100 characters, either with a line break, a `max_age` that is not a positive
-    integer up to 2**31 - 1, and the event names `closed`, `hx:release`, `pg-sse:position` and
-    `pg-sse:notification`. Other names starting with `pg-sse:` emit a DeprecationWarning;
-    0.8.0 refuses them. Raises SynchronousOnlyOperation in a running event loop;
+    integer up to 2**31 - 1, the event names `closed` and `hx:release`, and every event name
+    starting with `pg-sse:`. Raises SynchronousOnlyOperation in a running event loop;
     use abroadcast() there.
 
     With `immediate`, raises ImproperlyConfigured without PG_SSE["IMMEDIATE_DATABASE"],
@@ -98,9 +76,6 @@ def broadcast(
     write fails, such as after waiting PG_SSE["QUERY_TIMEOUT"] seconds for the publish lock.
     """
     _check_arguments(topic, event, latest, max_age)
-    if event.startswith(RESERVED_EVENT_PREFIX):
-        message = f"The event name {event!r} starts with the reserved {RESERVED_EVENT_PREFIX!r}; 0.8.0 refuses it."
-        warnings.warn(message, DeprecationWarning, stacklevel=_caller_level())
     (_publish_immediately if immediate else _broadcast)(topic, data, event, latest, max_age)
 
 
@@ -131,7 +106,7 @@ def _check_arguments(topic: str, event: str, latest: str, max_age: int | None) -
     _check_length("An SSE topic", topic, TOPIC_MAX_LENGTH)
     _check_name("An SSE event name", event, EVENT_MAX_LENGTH)
     _check_name("A latest key", latest, LATEST_MAX_LENGTH)
-    if event in RESERVED_EVENTS:
+    if event in RESERVED_EVENTS or event.startswith(RESERVED_EVENT_PREFIX):
         raise ValueError(f"The event name {event!r} is reserved.")
     if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
         raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
