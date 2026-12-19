@@ -85,6 +85,8 @@ src/django_pg_sse/
 - Any role that can connect to the database can NOTIFY the channel, so a payload proves nothing.
   `_receive()` takes topics from the table, and `last_id` counts only stored ids.
   A close therefore needs a stored row, and a forged id neither halts delivery nor raises `authorized_at`.
+- `stream()` raises `ImproperlyConfigured` for a request other than `ASGIRequest`, before `get_hub()`.
+  Under WSGI, the hub would live in a loop that ends with the request, and `Hub.stop()` would never run.
 - An open stream holds no connection from Django's pool. The hub uses connections of its own.
   `Hub.live` runs the queries of live delivery and of the catch-up.
   `Hub.streams` pools up to `STREAM_CONNECTIONS` for the view's replay and revocation queries.

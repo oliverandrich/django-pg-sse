@@ -6,6 +6,8 @@ import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
 
 from asgiref.sync import sync_to_async
+from django.core.exceptions import ImproperlyConfigured
+from django.core.handlers.asgi import ASGIRequest
 from django.db import transaction
 from django.db.models import Max
 from django.http import HttpRequest, HttpResponseBadRequest, HttpResponseForbidden, StreamingHttpResponse
@@ -39,6 +41,13 @@ READY_TIMEOUT = 60
 @transaction.non_atomic_requests
 async def stream(request: HttpRequest) -> HttpResponseBase:
     """`?topic=a&topic=b`: one SSE stream for several topics, so a page needs one connection."""
+    # Under WSGI, Django reads an async response whole before it sends, so a stream never sends.
+    # The request's event loop ends with the view, so a hub started in it would never stop.
+    if not isinstance(request, ASGIRequest):
+        raise ImproperlyConfigured(
+            "The stream view needs an ASGI server, such as granian, uvicorn or daphne. "
+            "manage.py runserver and other WSGI servers cannot stream it."
+        )
     topics = request.GET.getlist("topic")
     if not topics:
         return HttpResponseBadRequest("Name at least one topic.")

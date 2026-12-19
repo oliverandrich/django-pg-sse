@@ -17,10 +17,18 @@ from asgiref.sync import ThreadSensitiveContext, sync_to_async
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser, User
 from django.contrib.sessions.backends.db import SessionStore
-from django.core.exceptions import SynchronousOnlyOperation
+from django.core.exceptions import ImproperlyConfigured, SynchronousOnlyOperation
 from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
-from django.test import AsyncClient, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
+from django.test import (
+    AsyncClient,
+    AsyncRequestFactory,
+    Client,
+    RequestFactory,
+    SimpleTestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.utils import timezone, translation
 from psycopg import sql
 
@@ -58,6 +66,16 @@ class CanSubscribeTest(SimpleTestCase):
 
 def allow_every_topic(request: HttpRequest, topic: str) -> bool:  # noqa: ARG001
     return True
+
+
+class WSGIServerTest(SimpleTestCase):
+    def test_a_wsgi_server_gets_a_configuration_error_before_a_hub_starts(self):
+        with (
+            mock.patch.object(views, "get_hub") as get_hub,
+            self.assertRaisesMessage(ImproperlyConfigured, "ASGI server"),
+        ):
+            Client().get("/events/?topic=public:news")
+        get_hub.assert_not_called()
 
 
 def signed(event_id: int, *topics: str) -> str:
@@ -288,7 +306,7 @@ class StreamTest(StreamTestCase):
     async def test_a_request_without_a_session_opens_a_stream(self):
         # Token authentication sets request.user but no session.
         user = await User.objects.acreate_user("ada")
-        request = RequestFactory().get(f"/events/?topic=user:{user.pk}")
+        request = AsyncRequestFactory().get(f"/events/?topic=user:{user.pk}")
         request.user = user
         response = await views.stream(request)
         self.assertEqual(await asyncio.wait_for(anext(content_of(response)), 5), messages.CONNECTED.encode())
@@ -480,7 +498,7 @@ class StreamTest(StreamTestCase):
 
     @stops_the_hub
     async def test_an_unread_stream_leaves_no_subscription(self):
-        request = RequestFactory().get("/events/?topic=public:news")
+        request = AsyncRequestFactory().get("/events/?topic=public:news")
         request.user = AnonymousUser()
         request.session = SessionStore()
         response = await views.stream(request)
