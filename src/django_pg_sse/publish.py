@@ -15,6 +15,7 @@ from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import ImproperlyConfigured
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, connections, transaction
+from django.db.models import Max
 from django.db.transaction import TransactionManagementError
 from django.http import HttpRequest
 
@@ -259,6 +260,20 @@ async def abroadcast_json(
 async def aclose_streams(*, user: AbstractBaseUser | None = None, session: SessionBase | None = None) -> None:
     """close_streams() for async code. It raises what close_streams() raises."""
     await sync_to_async(close_streams)(user=user, session=session)
+
+
+def stream_position() -> int:
+    """The newest event id, the position a page renders at.
+
+    Call it before the queries of a page's state, and pass it to `sse_attrs` as `since`.
+    An event between the two then arrives twice rather than not at all.
+    """
+    return StreamEvent.objects.aggregate(newest=Max("id"))["newest"] or 0
+
+
+async def astream_position() -> int:
+    """stream_position() for async code."""
+    return await sync_to_async(stream_position)()
 
 
 # Signals pass sender by keyword, so it keeps its name although the receiver ignores it.

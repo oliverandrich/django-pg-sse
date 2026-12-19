@@ -8,9 +8,11 @@ if TYPE_CHECKING:
         abroadcast,
         abroadcast_json,
         aclose_streams,
+        astream_position,
         broadcast,
         broadcast_json,
         close_streams,
+        stream_position,
     )
 
 __all__ = [
@@ -18,11 +20,13 @@ __all__ = [
     "abroadcast_json",
     "aclose_streams",
     "anotify",
+    "astream_position",
     "broadcast",
     "broadcast_json",
     "close_streams",
     "notification_topic",
     "notify",
+    "stream_position",
 ]
 
 

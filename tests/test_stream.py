@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 import threading
+import time
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 from typing import Any, LiteralString
@@ -20,6 +21,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import ImproperlyConfigured, SynchronousOnlyOperation
 from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
+from django.template import Context, Template
 from django.test import (
     AsyncClient,
     AsyncRequestFactory,
@@ -35,6 +37,7 @@ from psycopg import sql
 from django_pg_sse import hub as hub_module
 from django_pg_sse import messages, notifications, permissions, publish, signals, views
 from django_pg_sse.models import StreamEvent
+from tests.test_templatetags import connect_url
 
 type Stream = AsyncIterator[bytes]
 
@@ -137,7 +140,13 @@ class StreamTestCase(TransactionTestCase):
     ) -> Stream:
         """A stream whose subscription is in place, after its opening comment."""
         query = "&".join(f"topic={topic}" for topic in topics)
-        response = await (client or AsyncClient()).get(f"/events/?{query}", headers=headers or {})
+        return await self.open_url(f"/events/?{query}", client=client, headers=headers)
+
+    async def open_url(
+        self, url: str, client: AsyncClient | None = None, headers: dict[str, str] | None = None
+    ) -> Stream:
+        """The stream at `url`, after its opening comment."""
+        response = await (client or AsyncClient()).get(url, headers=headers or {})
         self.assertEqual(response["Content-Type"], "text/event-stream")
         stream = content_of(response)
         self.assertEqual(await asyncio.wait_for(anext(stream), 5), messages.CONNECTED.encode())
@@ -707,6 +716,82 @@ class CloseStreamsTest(StreamTestCase):
             await hub.stop()
         self.assertTrue(queue.empty())
         self.assertEqual(hub.last_id, close.id)
+
+
+class RenderPositionTest(StreamTestCase):
+    """A page renders its state, then connects; events in between replay from the rendered position."""
+
+    async def page_url(self, *topics: str, client: AsyncClient | None = None, user: Any = None, **tag: Any) -> str:
+        """The stream URL `sse_attrs` renders for `topics` on a page of `client`'s session."""
+        request = RequestFactory().get("/")
+        request.user = user or AnonymousUser()
+        if client is not None:
+            request.session = await client.asession()
+        arguments = " ".join([*(f'"{topic}"' for topic in topics), *(f"{key}={value}" for key, value in tag.items())])
+        template = Template(f"{{% load pg_sse %}}{{% sse_attrs {arguments} %}}")
+        return connect_url(await sync_to_async(template.render)(Context({"request": request})))
+
+    async def assert_starts_live(self, url: str, topic: str, client: AsyncClient | None = None) -> None:
+        """An event sent before the connect stays unread; the stream starts with live events."""
+        await sync_to_async(publish.broadcast)(topic, "<p>missed</p>")
+        stream = await self.open_url(url, client=client)
+        await sync_to_async(publish.broadcast)(topic, "<p>live</p>")
+        self.assertIn("<p>live</p>", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_an_event_between_render_and_connect_arrives(self):
+        url = await self.page_url("public:news")
+        await sync_to_async(publish.broadcast)("public:news", "<p>meanwhile</p>")
+        stream = await self.open_url(url)
+        self.assertIn("<p>meanwhile</p>", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_the_view_can_pass_a_position_it_read_before_its_queries(self):
+        position = await publish.astream_position()
+        await sync_to_async(publish.broadcast)("public:news", "<p>before the render</p>")
+        url = await self.page_url("public:news", since=position)
+        stream = await self.open_url(url)
+        self.assertIn("<p>before the render</p>", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_a_position_rendered_for_other_topics_replays_nothing(self):
+        url = await self.page_url("public:news", "public:other")
+        await self.assert_starts_live(url.replace("&topic=public%3Aother", ""), "public:news")
+
+    @stops_the_hub
+    async def test_a_position_rendered_for_another_session_replays_nothing(self):
+        user = await User.objects.acreate_user("ada")
+        page, other = AsyncClient(), AsyncClient()
+        await page.aforce_login(user)
+        await other.aforce_login(user)
+        url = await self.page_url(f"user:{user.pk}", client=page, user=user)
+        await self.assert_starts_live(url, f"user:{user.pk}", client=other)
+
+    @stops_the_hub
+    async def test_a_close_after_the_render_replays_nothing(self):
+        user = await User.objects.acreate_user("ada")
+        client = AsyncClient()
+        await client.aforce_login(user)
+        url = await self.page_url(f"user:{user.pk}", client=client, user=user)
+        await sync_to_async(publish.close_streams)(user=user)
+        await self.assert_starts_live(url, f"user:{user.pk}", client=client)
+
+    @stops_the_hub
+    async def test_last_event_id_takes_precedence_over_the_position(self):
+        url = await self.page_url("public:news")
+        await StreamEvent.objects.acreate(topic="public:news", data="seen")
+        seen = await StreamEvent.objects.alatest("id")
+        await StreamEvent.objects.acreate(topic="public:news", data="missed")
+        stream = await self.open_url(url, headers={"Last-Event-ID": signed(seen.id, "public:news")})
+        self.assertIn("missed", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_a_position_older_than_its_max_age_replays_nothing(self):
+        # A cached page would share one position for hours and replay all of them.
+        rendered = time.time() - messages.POSITION_MAX_AGE - 1
+        with mock.patch("django.core.signing.time.time", return_value=rendered):
+            url = await self.page_url("public:news")
+        await self.assert_starts_live(url, "public:news")
 
 
 class ReceiveTest(SimpleTestCase):

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from functools import cached_property, lru_cache
+from typing import Any
 
 from django.core import signing
 
@@ -76,10 +77,28 @@ class Owner:
         topics = (f"{CLOSE_PREFIX}{kind}:{digest(key)}" for kind, key in keys.items())
         return cls(tuple(sorted(topics)))
 
+    @classmethod
+    def of_request(cls, request: Any) -> "Owner":
+        """The owner of `request`'s streams: none for an anonymous request, which close_streams() cannot reach."""
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            return cls(())
+        return cls.of(user=str(user.pk), session=session_key_of(request))
+
+
+def session_key_of(request: Any) -> str | None:
+    """The session key of `request`; None without a session, as under token authentication."""
+    session = getattr(request, "session", None)
+    return session.session_key if session is not None else None
+
 
 def digest(value: str) -> str:
     """The SHA-256 hex digest of `value`, which keeps session keys and primary keys out of topics."""
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+# Seconds a page's render position resumes a stream; a cached page would otherwise replay hours.
+POSITION_MAX_AGE = 600
 
 
 class EventIds:
@@ -87,11 +106,24 @@ class EventIds:
 
     A Last-Event-ID then resumes only an id that a stream of the same user, session and topics
     received. An unsigned or foreign id resumes nothing.
+    A render position is signed apart, with a timestamp, so neither passes for the other.
     """
 
     def __init__(self, owner: Owner, topics: list[str]) -> None:
         self.salt = "django_pg_sse.ids:" + json.dumps([owner.close_topics, sorted(set(topics))])
         self.signer = signing.Signer(salt=self.salt)
+        self.positions = signing.TimestampSigner(salt=self.salt + ":position")
+
+    def sign_position(self, event_id: int) -> str:
+        """`event_id` as the position a page rendered at, valid for POSITION_MAX_AGE seconds."""
+        return self.positions.sign(str(event_id))
+
+    def unsign_position(self, value: str) -> int | None:
+        """The event id of a render position; None if foreign, unsigned or expired."""
+        try:
+            return parse_last_event_id(self.positions.unsign(value, max_age=POSITION_MAX_AGE))
+        except signing.BadSignature:
+            return None
 
     def sign(self, event_id: int) -> str:
         return _sign(self.salt, event_id)

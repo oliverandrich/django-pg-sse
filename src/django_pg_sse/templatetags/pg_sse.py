@@ -1,16 +1,21 @@
 """{% sse_attrs %} for an htmx stream element, {% sse_notifications_script %} for notifications."""
 
+import asyncio
+import contextlib
 import json
 from typing import Any
 from urllib.parse import urlencode
 
 from django import template
+from django.db import connection
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
 
+from django_pg_sse.messages import EventIds, Owner
 from django_pg_sse.notifications import notification_topic
+from django_pg_sse.publish import stream_position
 
 register = template.Library()
 
@@ -25,8 +30,12 @@ def sse_attrs(
     notifications: bool = False,
     persistent: bool = False,
     config: dict[str, Any] | None = None,
+    since: int | str | None = None,
 ) -> SafeString:
     """The `hx-sse:connect` attribute for `topics`, and `hx-config` when needed.
+
+    The URL carries the position the page rendered at, which a first connect replays from.
+    `since` passes one from stream_position(); without it, the tag reads it, except in an async context.
 
     `user` adds `user:<pk>` of a logged-in user, `notifications` its notification_topic().
     Both need a rendering with a request.
@@ -47,12 +56,29 @@ def sse_attrs(
             names.append(notification_topic(viewer))
     if not names:
         return SafeString("")
-    url = f"{reverse('pg_sse:stream')}?{urlencode([('topic', name) for name in names])}"
+    query = [("topic", name) for name in names]
+    if request is not None and (position := _position(since)) is not None:
+        query.append(("since", EventIds(Owner.of_request(request), names).sign_position(position)))
+    url = f"{reverse('pg_sse:stream')}?{urlencode(query)}"
     attrs = format_html('hx-sse:connect="{}"', url)
     sse = {**(config or {}), **({"pauseOnBackground": False} if persistent else {})}
     if sse:
         attrs += format_html(' hx-config="{}"', json.dumps({"sse": sse}))
     return attrs
+
+
+def _position(since: int | str | None) -> int | None:
+    # A missing template variable resolves to "", which would sign an empty position.
+    if isinstance(since, int):
+        return since
+    # An async view renders in the event loop, where a query would block it.
+    with contextlib.suppress(RuntimeError):
+        asyncio.get_running_loop()
+        return None
+    # A broken transaction refuses every query; the page must still render, with a live stream.
+    if connection.needs_rollback:
+        return None
+    return stream_position()
 
 
 @register.simple_tag

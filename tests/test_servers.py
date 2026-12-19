@@ -25,6 +25,7 @@ from django.db import connection
 from django.test import Client
 
 from django_pg_sse import messages, publish
+from tests.test_templatetags import connect_url, render
 
 pytestmark = pytest.mark.server
 
@@ -111,11 +112,10 @@ def server(request: pytest.FixtureRequest, transactional_db: None, tmp_path: Pat
 class Stream:
     """An open stream whose lines a thread reads into a queue; None marks its end."""
 
-    def __init__(self, server: Server, cookies: dict[str, str] | None = None) -> None:
+    def __init__(self, server: Server, cookies: dict[str, str] | None = None, url: str = "") -> None:
         self.client = httpx.Client(base_url=server.url, cookies=cookies, timeout=httpx.Timeout(10, read=None))
-        self.response = self.client.send(
-            self.client.build_request("GET", "/events/", params={"topic": TOPIC}), stream=True
-        )
+        request = self.client.build_request("GET", url or "/events/", params=None if url else {"topic": TOPIC})
+        self.response = self.client.send(request, stream=True)
         assert self.response.status_code == 200, self.response.read()
         self.lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -171,6 +171,17 @@ def test_delivers_a_broadcast(open_stream: Callable[..., Stream]) -> None:
     publish.broadcast(TOPIC, "<p>hi</p>", event="smoke")
     stream.expect("event: smoke")
     stream.expect("data: <p>hi</p>")
+
+
+def test_a_page_receives_an_event_sent_before_its_first_connect(server: Server) -> None:
+    # The page renders, then an event commits, then htmx connects with the rendered URL.
+    url = connect_url(render(f'{{% sse_attrs "{TOPIC}" %}}'))
+    publish.broadcast(TOPIC, "<p>meanwhile</p>", event="smoke")
+    stream = Stream(server, url=url)
+    try:
+        stream.expect("data: <p>meanwhile</p>")
+    finally:
+        stream.close()
 
 
 def test_sends_a_keepalive_without_events(open_stream: Callable[..., Stream]) -> None:
