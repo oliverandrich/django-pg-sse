@@ -10,7 +10,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
+from django.template import Context, Template
 from django.templatetags.static import static
+from django.test import RequestFactory
 from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 from django_pg_sse import messages
@@ -105,6 +108,8 @@ def context(browser: Browser) -> Iterator[Any]:
         elif path == "events/":
             # The response ends here, so htmx reconnects; the shown ids keep it to one notification.
             route.fulfill(body=EVENTS, content_type="text/event-stream")
+        elif path == "stream":
+            route.fulfill(body=stream_page(), content_type="text/html")
         else:
             # The query flag page-mode renders the script tag with mode="page".
             mode = "page" if "page-mode" in urlsplit(route.request.url).query.split("&") else "system"
@@ -116,6 +121,17 @@ def context(browser: Browser) -> Iterator[Any]:
     context.add_init_script(STUB)
     yield context
     context.close()
+
+
+def stream_page() -> str:
+    """A page with htmx and an element that sse_attrs connects, holding content of its own."""
+    request = RequestFactory().get("/stream")
+    request.user = AnonymousUser()
+    element = Template('{% load pg_sse %}<div id="stream" {% sse_attrs "public:news" since=1 %}><p>kept</p></div>')
+    return f"""<!doctype html><title>stream</title>
+<script>window.finished = new Promise((resolve) => document.addEventListener("htmx:finally:request", resolve));</script>
+<script src="{ORIGIN}/htmx.js"></script><script src="{ORIGIN}/hx-sse.js"></script>
+{element.render(Context({"request": request}))}"""
 
 
 def open_page(context: Any, query: str = "", errors: list[str] | None = None, *, clock: bool = False) -> Page:
@@ -411,3 +427,15 @@ def test_a_database_that_never_opens_does_not_stop_notifications(context: Any) -
     dispatch(page, settle=False, id="2", title="Second", tag="2")
     page.wait_for_function("window.toasts.length === 2", timeout=5000)
     assert toasts(page) == ["First", "Second"]
+
+
+@pytest.mark.parametrize(("status", "body"), [(403, "Forbidden"), (500, "<h1>Server Error</h1>"), (502, "Bad Gateway")])
+def test_an_error_response_to_the_first_connect_leaves_the_element_alone(context: Any, status: int, body: str) -> None:
+    # htmx swaps a 4xx or 5xx into the element: a refused topic, runserver's debug page, a proxy's error page.
+    context.route(
+        f"{ORIGIN}/events/**", lambda route: route.fulfill(status=status, body=body, content_type="text/html")
+    )
+    page = open_page(context, "stream")
+    page.evaluate("window.finished")
+    page.wait_for_timeout(100)
+    assert page.inner_html("#stream") == "<p>kept</p>"

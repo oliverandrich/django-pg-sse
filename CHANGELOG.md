@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### 🐛 Bug Fixes
+- **An error answer to a stream's first connect no longer replaces the element's content.**
+  htmx swapped any 4xx or 5xx answer into the element with `hx-sse:connect`.
+  That put a refused topic's 403, a proxy's 502 page or Django's debug page into the page.
+  `sse_attrs` now renders `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
+  Write both attributes yourself where you build `hx-sse:connect` without the tag.
 - **A reader back after the grace period is reported as joined again.**
   A worker that stopped left its readers' rows closed, and only a sweep deletes them.
   A reconnect before that sweep counted the old row as present, so no `presence_changed` was sent.

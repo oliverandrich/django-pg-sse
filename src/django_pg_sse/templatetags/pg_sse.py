@@ -44,6 +44,7 @@ def sse_attrs(
     `persistent` keeps the stream of a hidden tab open, so notifications arrive there.
     `config` holds further options of htmx's `sse` config, such as `reconnectDelay`.
     It leaves out empty topics. Without a topic it renders nothing, since the view refuses that.
+    An error answer to the first connect leaves the element unchanged.
     """
     # A missing template variable renders as "", a topic the view would refuse.
     names = [topic for topic in topics if topic]
@@ -61,7 +62,8 @@ def sse_attrs(
     if request is not None and (position := _position(since)) is not None:
         query.append(("since", EventIds(Owner.of_request(request), names).sign_position(position)))
     url = f"{reverse('pg_sse:stream')}?{urlencode(query)}"
-    attrs = format_html('hx-sse:connect="{}"', url)
+    # htmx swaps a 4xx or 5xx answer to the first connect into the element, such as a proxy's error page.
+    attrs = format_html('hx-sse:connect="{}" hx-status:4xx="swap:none" hx-status:5xx="swap:none"', url)
     sse = {**(config or {}), **({"pauseOnBackground": False} if persistent else {})}
     if sse:
         attrs += format_html(' hx-config="{}"', json.dumps({"sse": sse}))
