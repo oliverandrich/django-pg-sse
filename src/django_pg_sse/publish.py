@@ -96,19 +96,10 @@ def broadcast(
     TransactionManagementError while that alias is inside atomic(), and DatabaseError when the
     write fails, such as after waiting PG_SSE["QUERY_TIMEOUT"] seconds for the publish lock.
     """
-    if topic.startswith(RESERVED_PREFIX):
-        raise ValueError(f"Topics starting with {RESERVED_PREFIX!r} are reserved.")
-    # The database would refuse a longer value after the commit, where it is only logged.
-    _check_length("An SSE topic", topic, TOPIC_MAX_LENGTH)
-    _check_name("An SSE event name", event, EVENT_MAX_LENGTH)
-    _check_name("A latest key", latest, LATEST_MAX_LENGTH)
-    if event in RESERVED_EVENTS:
-        raise ValueError(f"The event name {event!r} is reserved.")
+    _check_arguments(topic, event, latest, max_age)
     if event.startswith(RESERVED_EVENT_PREFIX):
         message = f"The event name {event!r} starts with the reserved {RESERVED_EVENT_PREFIX!r}; 0.8.0 refuses it."
         warnings.warn(message, DeprecationWarning, stacklevel=_caller_level())
-    if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
-        raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
     (_publish_immediately if immediate else _broadcast)(topic, data, event, latest, max_age)
 
 
@@ -129,6 +120,20 @@ def broadcast_json(
     # allow_nan=False: JSON.parse() in the browser rejects NaN and Infinity.
     data = json.dumps(value, cls=DjangoJSONEncoder, separators=(",", ":"), allow_nan=False)
     broadcast(topic, data, event, latest, max_age, immediate=immediate)
+
+
+def _check_arguments(topic: str, event: str, latest: str, max_age: int | None) -> None:
+    """Raise the ValueError that broadcast() raises for these arguments."""
+    if topic.startswith(RESERVED_PREFIX):
+        raise ValueError(f"Topics starting with {RESERVED_PREFIX!r} are reserved.")
+    # The database would refuse a longer value after the commit, where it is only logged.
+    _check_length("An SSE topic", topic, TOPIC_MAX_LENGTH)
+    _check_name("An SSE event name", event, EVENT_MAX_LENGTH)
+    _check_name("A latest key", latest, LATEST_MAX_LENGTH)
+    if event in RESERVED_EVENTS:
+        raise ValueError(f"The event name {event!r} is reserved.")
+    if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
+        raise ValueError(f"max_age must be a positive integer up to {MAX_AGE_LIMIT}, not {max_age!r}.")
 
 
 def _check_length(label: str, value: str, limit: int) -> None:

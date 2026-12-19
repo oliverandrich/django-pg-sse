@@ -6,6 +6,7 @@ Changes for one topic and identity hold an advisory lock, so two workers never b
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any, Literal, LiteralString, cast
 
 from asgiref.sync import sync_to_async
@@ -20,6 +21,7 @@ from django_pg_sse.hub import Hub, StreamPool, Transaction, get_hub, hub_databas
 from django_pg_sse.models import TOPIC_MAX_LENGTH
 from django_pg_sse.presence import Presence, presence_changed
 from django_pg_sse.presence.models import PresenceEntry
+from django_pg_sse.publish import _check_arguments, broadcast
 from django_pg_sse.signals import StreamInfo
 
 logger = logging.getLogger(__name__)
@@ -63,6 +65,10 @@ class Tracker:
         self.sweeper: asyncio.Task[None] | None = None
         self.sweep_due = False
         self.stopped = False
+        # The pending send of each topic's online list; the last call for the topic replaces it.
+        self.pending_lists: dict[str, Callable[[], None]] = {}
+        # The task of each topic with a pending list, so a call during a send starts no second task.
+        self.list_senders: dict[str, asyncio.Task[None]] = {}
 
     async def join(self, info: StreamInfo) -> None:
         """Track `info`'s presence topics and report the identity on each topic it was absent from."""
@@ -120,6 +126,7 @@ class Tracker:
         """
         self.stopped = True
         tasks = [task for task in (self.heartbeat, self.closer, self.sweeper) if task is not None]
+        tasks += self.list_senders.values()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -132,6 +139,28 @@ class Tracker:
             except Exception:
                 # The rows expire without a heartbeat instead.
                 logger.warning("Marking presence streams closed at stop failed.", exc_info=True)
+
+    def send_list(self, topic: str, send: Callable[[], None]) -> None:
+        """Run `send` after PRESENCE_LIST_DELAY, in place of any send still pending for `topic`."""
+        self.pending_lists[topic] = send
+        if topic not in self.list_senders:
+            # Outside the request's thread: the task may outlive the request that scheduled it.
+            task = asyncio.get_running_loop().create_task(
+                self._send_lists(topic), context=signals.outside_request_thread()
+            )
+            self.list_senders[topic] = task
+
+    async def _send_lists(self, topic: str) -> None:
+        try:
+            # A call during a send waits for the next round, which reads the state after it.
+            while topic in self.pending_lists:
+                await asyncio.sleep(conf.get("PRESENCE_LIST_DELAY"))
+                try:
+                    await sync_to_async(_send_and_close)(self.pending_lists.pop(topic))
+                except Exception:
+                    logger.warning("Sending the presence list of %s failed.", topic, exc_info=True)
+        finally:
+            del self.list_senders[topic]
 
     async def _close(self) -> None:
         while self.closing:
@@ -284,6 +313,43 @@ def present(topic: str) -> list[Presence]:
 async def apresent(topic: str) -> list[Presence]:
     """present() for async code."""
     return await sync_to_async(present)(topic)
+
+
+async def abroadcast_present(
+    topic: str,
+    render: Callable[[list[Presence]], str],
+    *,
+    event: str = "",
+    latest: str = "",
+    max_age: int | None = None,
+) -> None:
+    """Broadcast `render(present(topic))` to `topic`, such as a presence_changed receiver's online list.
+
+    With a running hub, it sends PRESENCE_LIST_DELAY seconds later and returns at once.
+    Calls for the topic until then join that send, and the last call's render and options apply.
+    The list is read after the delay, so it holds every change before it, whichever worker made it.
+    Without a running hub, such as in a management command, it sends at once.
+    Raises the ValueError of broadcast() for invalid arguments before it schedules.
+    """
+    # The delayed send could only log the error.
+    _check_arguments(topic, event, latest, max_age)
+
+    def send() -> None:
+        broadcast(topic, render(present(topic)), event, latest, max_age)
+
+    # create=False: a hub started for one call would keep its connections open.
+    if get_hub(create=False) is None or (tracker := get_tracker()).stopped:
+        await sync_to_async(send)()
+        return
+    tracker.send_list(topic, send)
+
+
+def _send_and_close(send: Callable[[], None]) -> None:
+    try:
+        send()
+    finally:
+        # The render may have opened the shared thread's connections.
+        signals.close_connection()
 
 
 async def stream_opened_receiver(sender: Any, stream: StreamInfo, **kwargs: Any) -> None:  # noqa: ARG001

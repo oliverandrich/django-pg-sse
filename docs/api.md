@@ -52,6 +52,7 @@ Load them with `{% load pg_sse %}`.
    :members:
 .. autofunction:: django_pg_sse.presence.tracker.present
 .. autofunction:: django_pg_sse.presence.tracker.apresent
+.. autofunction:: django_pg_sse.presence.tracker.abroadcast_present
 .. autodata:: django_pg_sse.presence.presence_changed
    :annotation:
 .. autofunction:: django_pg_sse.presence.user_identity

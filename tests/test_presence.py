@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import threading
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest import mock
@@ -13,7 +14,8 @@ from psycopg import AsyncConnection, sql
 
 from django_pg_sse import hub as hub_module
 from django_pg_sse.messages import digest
-from django_pg_sse.presence import Presence, apresent, presence_changed, present, tracker
+from django_pg_sse.models import StreamEvent
+from django_pg_sse.presence import Presence, abroadcast_present, apresent, presence_changed, present, tracker
 from django_pg_sse.presence import checks as presence_checks
 from django_pg_sse.signals import StreamInfo
 from tests.test_stream import Stream, StreamTestCase, stops_the_hub
@@ -391,6 +393,117 @@ class ExpiryTest(PresenceTestCase):
         self.assertEqual(len(await apresent(ROOM)), 1)
 
 
+def names(readers: list[Presence]) -> str:
+    return ",".join(reader.identity for reader in readers)
+
+
+LIST_DELAY = 0.2
+
+
+@override_settings(PG_SSE={**PRESENCE, "PRESENCE_LIST_DELAY": LIST_DELAY})
+class BroadcastPresentTest(PresenceTestCase):
+    def insert_present(self, identity: str) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO django_pg_sse_presence (stream, topic, identity, meta, last_seen)"
+                " VALUES (%s, %s, %s, '{}', now())",
+                [identity, ROOM, identity],
+            )
+
+    def join_in_another_worker(self, identity: str) -> None:
+        """A join and its abroadcast_present() in an event loop and sync thread of their own, without a hub."""
+
+        async def worker() -> None:
+            try:
+                await sync_to_async(self.insert_present)(identity)
+                await abroadcast_present(ROOM, names, latest="online")
+            finally:
+                await sync_to_async(lambda: connection.close())()
+
+        asyncio.run(worker())
+
+    async def stored(self) -> list[str]:
+        return [event.data async for event in StreamEvent.objects.filter(topic=ROOM).order_by("id")]
+
+    async def after_the_delay(self) -> None:
+        await asyncio.sleep(LIST_DELAY * 2.5)
+
+    @stops_the_hub
+    async def test_without_a_hub_the_list_goes_out_at_once(self):
+        await sync_to_async(self.insert_present)("ada")
+        await abroadcast_present(ROOM, names, event="online", latest="online", max_age=60)
+        event = await StreamEvent.objects.aget(topic=ROOM)
+        self.assertEqual((event.data, event.event, event.latest), ("ada", "online", "online"))
+        self.assertIsNotNone(event.expires)
+        self.assertIsNone(hub_module.get_hub(create=False))
+
+    @stops_the_hub
+    async def test_calls_within_the_delay_send_one_list_of_the_state_after_the_last(self):
+        hub_module.get_hub()
+        await sync_to_async(self.insert_present)("ada")
+        await abroadcast_present(ROOM, names)
+        await sync_to_async(self.insert_present)("bob")
+        await abroadcast_present(ROOM, lambda readers: "last:" + names(readers), event="online", latest="online")
+        self.assertEqual(await self.stored(), [])
+        await self.after_the_delay()
+        event = await StreamEvent.objects.aget(topic=ROOM)
+        self.assertEqual((event.data, event.event, event.latest), ("last:ada,bob", "online", "online"))
+
+    @stops_the_hub
+    async def test_the_last_list_holds_a_change_another_worker_sent_meanwhile(self):
+        hub_module.get_hub()
+        await sync_to_async(self.insert_present)("ada")
+        other_sent = threading.Event()
+
+        def render_after_the_other(readers: list[Presence]) -> str:
+            # Without the delay this list would be read before bob joined and sent after the other worker's.
+            other_sent.wait(5)
+            return names(readers)
+
+        await abroadcast_present(ROOM, render_after_the_other)
+        # Unlike to_thread(), run_in_executor() copies no context, which would carry the test's sync thread along.
+        await asyncio.get_running_loop().run_in_executor(None, self.join_in_another_worker, "bob")
+        other_sent.set()
+        await self.after_the_delay()
+        self.assertEqual(await self.stored(), ["ada,bob", "ada,bob"])
+
+    @stops_the_hub
+    async def test_a_receiver_sends_one_list_to_the_open_streams(self):
+        async def show_who_is_here(sender: Any, topic: str, **kwargs: Any) -> None:  # noqa: ARG001
+            await abroadcast_present(topic, lambda readers: ",".join(r.meta["name"] for r in readers), event="online")
+
+        presence_changed.connect(show_who_is_here, weak=False)
+        self.addCleanup(presence_changed.disconnect, show_who_is_here)
+        ada_client, _ = await self.client_for("ada")
+        bob_client, _ = await self.client_for("bob")
+        ada = await self.open_stream(ROOM, client=ada_client)
+        await self.open_stream(ROOM, client=bob_client)
+        message = await self.next_message(ada)
+        self.assertIn("event: online\ndata: ada,bob\n", message)
+
+    @stops_the_hub
+    async def test_invalid_arguments_raise_before_the_list_is_scheduled(self):
+        hub_module.get_hub()
+        invalid: list[tuple[str, dict[str, Any]]] = [
+            (ROOM, {"event": "closed"}),
+            (ROOM, {"latest": "a\nb"}),
+            (ROOM, {"max_age": 0}),
+            ("_close:x", {}),
+        ]
+        for topic, arguments in invalid:
+            with self.assertRaises(ValueError, msg=(topic, arguments)):
+                await abroadcast_present(topic, names, **arguments)
+
+    @stops_the_hub
+    async def test_stopping_the_hub_drops_a_pending_list(self):
+        hub = hub_module.get_hub()
+        await sync_to_async(self.insert_present)("ada")
+        await abroadcast_present(ROOM, names)
+        await hub.stop()
+        await self.after_the_delay()
+        self.assertEqual(await self.stored(), [])
+
+
 class PresenceCheckTest(SimpleTestCase):
     def test_presence_topics_must_be_a_list_of_strings(self):
         for value in ("room:", ["room:", 1], None):
@@ -405,3 +518,12 @@ class PresenceCheckTest(SimpleTestCase):
                 errors = presence_checks.check_presence_identity(None)
             self.assertEqual([error.id for error in errors], ["pg_sse.E007"], value)
         self.assertEqual(presence_checks.check_presence_identity(None), [])
+
+    def test_presence_list_delay_must_be_a_number_of_seconds(self):
+        for value in (-1, "0.5", None, True):
+            with override_settings(PG_SSE={"PRESENCE_LIST_DELAY": value}):
+                errors = presence_checks.check_presence_list_delay(None)
+            self.assertEqual([error.id for error in errors], ["pg_sse.E009"], value)
+        for value in (0, 0.5, 2):
+            with override_settings(PG_SSE={"PRESENCE_LIST_DELAY": value}):
+                self.assertEqual(presence_checks.check_presence_list_delay(None), [], value)

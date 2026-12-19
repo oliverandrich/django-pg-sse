@@ -8,6 +8,7 @@ from django.core.checks import CheckMessage, Error
 from django.utils.module_loading import import_string
 
 from django_pg_sse import conf
+from django_pg_sse.checks import is_non_negative_number
 
 
 def check_presence_topics(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
@@ -29,3 +30,13 @@ def check_presence_identity(app_configs: Sequence[AppConfig] | None, **kwargs: A
     except ImportError:
         pass
     return [Error(f'PG_SSE["PRESENCE_IDENTITY"] must name a function, not {value!r}.', id="pg_sse.E007")]
+
+
+def check_presence_list_delay(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
+    """PG_SSE["PRESENCE_LIST_DELAY"] must be a number of seconds, 0 or more."""
+    value = conf.get("PRESENCE_LIST_DELAY")
+    if is_non_negative_number(value):
+        return []
+    return [
+        Error(f'PG_SSE["PRESENCE_LIST_DELAY"] must be a number of seconds, 0 or more, not {value!r}.', id="pg_sse.E009")
+    ]

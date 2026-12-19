@@ -26,6 +26,8 @@ DEFAULTS: dict[str, Any] = {
     "PRESENCE_TOPICS": [],
     # Dotted path to a function (request) -> (identity, meta) | None that names a stream's reader.
     "PRESENCE_IDENTITY": "django_pg_sse.presence.user_identity",
+    # Seconds abroadcast_present() waits before it sends; calls for the topic meanwhile join that send.
+    "PRESENCE_LIST_DELAY": 0.5,
 }
 
 
