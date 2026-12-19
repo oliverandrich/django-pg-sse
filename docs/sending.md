@@ -52,10 +52,8 @@ broadcast_json(f"room:{room.pk}", {"online": 12}, event="presence")
 htmx dispatches a named event as a DOM event on the element with `hx-sse:connect`. The event
 bubbles, and `event.detail.data` holds the text. `broadcast()` refuses the event names `closed`
 and `hx:release`, which end or release the stream.
-It also refuses `pg-sse:position`, which carries a stream's position, and `pg-sse:notification`,
-the DOM event of [page mode](notifications.md#page-mode).
-The package names its own events with the prefix `pg-sse:`.
-Another name with that prefix emits a `DeprecationWarning`; 0.8.0 refuses it.
+It also refuses every name starting with `pg-sse:`, the prefix of the package's own events.
+These include `pg-sse:position` and `pg-sse:notification`, the DOM event of [page mode](notifications.md#page-mode).
 
 ```js
 document.body.addEventListener("presence", (event) => {
