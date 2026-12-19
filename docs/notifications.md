@@ -24,7 +24,7 @@ The template tags add the topic to the page's stream and load the script that sh
 ```html+django
 {% load pg_sse %}
 <head>
-  {% sse_notifications_script %}
+  {% sse_scripts notifications="system" %}
 </head>
 <body>
   <button data-pg-sse-enable-notifications hidden>Enable notifications</button>
@@ -39,13 +39,14 @@ or the view refuses the whole stream.
 Without the tag, the element above reads:
 
 ```html
-<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"
-     hx-status:4xx="swap:none" hx-status:5xx="swap:none"
+<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7" data-pg-sse
+     hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"
      hx-config="{&quot;sse&quot;: {&quot;pauseOnBackground&quot;: false}}"></div>
 ```
 
-`sse_notifications_script` loads `django_pg_sse/notifications.js`. The script listens for the DOM
-event that htmx dispatches for each `notification` event.
+`sse_scripts notifications="system"` loads `django_pg_sse/notifications.js` besides `stream.js`.
+`sse_notifications_script`, which loads only `notifications.js`, is deprecated and goes in 0.10.0.
+The script listens for the DOM event that htmx dispatches for each `notification` event.
 An element with `data-pg-sse-enable-notifications` asks for permission on click and hides once decided.
 The script shows a notification in one of two modes.
 
@@ -63,7 +64,7 @@ System mode suits notifications about work in the background, such as a message 
 Page mode shows a notification in the page while the user looks at it:
 
 ```html+django
-{% sse_notifications_script mode="page" %}
+{% sse_scripts notifications="page" %}
 ```
 
 A visible tab dispatches the DOM event `pg-sse:notification` on the document.

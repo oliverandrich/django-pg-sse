@@ -7,26 +7,23 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.template import Context, Template
-from django.templatetags.static import static
 from django.test import RequestFactory
 from playwright.sync_api import Browser, Page, Route, sync_playwright
 
 from django_pg_sse import messages
-from django_pg_sse.templatetags.pg_sse import sse_notifications_script
+from django_pg_sse.templatetags.pg_sse import sse_scripts
 
 pytestmark = pytest.mark.browser
 
 ORIGIN = "https://pg-sse.test"
-SCRIPT = Path(__file__).parents[1] / "src/django_pg_sse/static/django_pg_sse/notifications.js"
+STATIC = Path(__file__).parents[1] / "src/django_pg_sse/static/django_pg_sse"
 # htmx 4.0.2 from npm, BSD-0-Clause; see tests/js/htmx-4.0.2/LICENSE.
 HTMX = Path(__file__).parent / "js/htmx-4.0.2"
-# The pages render the script tag with the template tag, served from ORIGIN.
-SCRIPT_URL = f"{ORIGIN}/notifications.js"
 PAGE = """<!doctype html><title>page</title>{script}
 <button data-pg-sse-enable-notifications hidden>Enable notifications</button>"""
 HTMX_PAGE = f"""<!doctype html><title>htmx</title>
@@ -99,21 +96,24 @@ def browser() -> Iterator[Browser]:
 def context(browser: Browser) -> Iterator[Any]:
     context = browser.new_context()
 
-    scripts = {"notifications.js": SCRIPT, "htmx.js": HTMX / "htmx.js", "hx-sse.js": HTMX / "hx-sse.js"}
+    # The package's scripts at their static URLs, as the template tags render them.
+    scripts = {f"static/django_pg_sse/{path.name}": path for path in STATIC.glob("*.js")}
+    scripts |= {"htmx.js": HTMX / "htmx.js", "hx-sse.js": HTMX / "hx-sse.js"}
 
     def serve(route: Route) -> None:
-        path = route.request.url.removeprefix(f"{ORIGIN}/").split("?")[0]
+        url = urlsplit(route.request.url)
+        path, query = url.path.removeprefix("/"), parse_qs(url.query, keep_blank_values=True)
         if path in scripts:
             route.fulfill(body=scripts[path].read_text(), content_type="text/javascript")
         elif path == "events/":
             # The response ends here, so htmx reconnects; the shown ids keep it to one notification.
             route.fulfill(body=EVENTS, content_type="text/event-stream")
         elif path == "stream":
-            route.fulfill(body=stream_page(), content_type="text/html")
+            attempts = int(query["max"][0]) if "max" in query else None
+            route.fulfill(body=stream_page(scripts="scripts" in query, max_attempts=attempts), content_type="text/html")
         else:
             # The query flag page-mode renders the script tag with mode="page".
-            mode = "page" if "page-mode" in urlsplit(route.request.url).query.split("&") else "system"
-            script = sse_notifications_script(mode=mode).replace(static("django_pg_sse/notifications.js"), SCRIPT_URL)
+            script = sse_scripts(notifications="page" if "page-mode" in query else "system")
             body = (HTMX_PAGE if path == "htmx" else PAGE).format(script=script)
             route.fulfill(body=body, content_type="text/html")
 
@@ -123,15 +123,69 @@ def context(browser: Browser) -> Iterator[Any]:
     context.close()
 
 
-def stream_page() -> str:
-    """A page with htmx and an element that sse_attrs connects, holding content of its own."""
+PAGE_SCRIPT = """
+window.finished = new Promise((resolve) => document.addEventListener("htmx:finally:request", resolve));
+window.received = [];
+// slowNext() holds the next fetch back, so a connect stays in flight while a retry is due.
+const fetchNow = window.fetch;
+let slow = 0;
+window.slowNext = (ms) => { slow = ms; };
+window.fetch = async (...args) => {
+  const wait = slow;
+  slow = 0;
+  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  return fetchNow(...args);
+};
+document.addEventListener("notification", (event) => window.received.push(event.detail.data));
+"""
+
+
+def stream_page(*, scripts: bool = False, max_attempts: int | None = None) -> str:
+    """A page with htmx and an element that sse_attrs connects, holding content of its own.
+
+    With `scripts`, sse_scripts loads stream.js. A short reconnectDelay keeps retries quick.
+    """
     request = RequestFactory().get("/stream")
     request.user = AnonymousUser()
-    element = Template('{% load pg_sse %}<div id="stream" {% sse_attrs "public:news" since=1 %}><p>kept</p></div>')
+    source = "{% load pg_sse %}" + ("{% sse_scripts %}" if scripts else "")
+    source += '<div id="stream" {% sse_attrs "public:news" since=1 config=config %}><p>kept</p></div>'
+    config: dict[str, Any] = {"reconnectDelay": 50}
+    if max_attempts is not None:
+        config["reconnectMaxAttempts"] = max_attempts
+    html = Template(source).render(Context({"request": request, "config": config}))
     return f"""<!doctype html><title>stream</title>
-<script>window.finished = new Promise((resolve) => document.addEventListener("htmx:finally:request", resolve));</script>
+<script>{PAGE_SCRIPT}</script>
 <script src="{ORIGIN}/htmx.js"></script><script src="{ORIGIN}/hx-sse.js"></script>
-{element.render(Context({"request": request}))}"""
+{html}"""
+
+
+class Events:
+    """Answers the stream URL with `answers` in turn, then with EVENTS; counts the first connects.
+
+    htmx's own reconnects send Last-Event-ID, a first connect and its retries do not.
+    """
+
+    def __init__(self, context: Any, *answers: dict[str, Any] | None) -> None:
+        self.answers = list(answers)
+        self.first_connects = 0
+        context.route(f"{ORIGIN}/events/**", self.serve)
+
+    def serve(self, route: Route) -> None:
+        if "last-event-id" not in route.request.headers:
+            self.first_connects += 1
+        if not self.answers:
+            route.fulfill(body=EVENTS, content_type="text/event-stream")
+        elif (answer := self.answers.pop(0)) is None:
+            route.abort("connectionrefused")
+        else:
+            route.fulfill(**answer)
+
+
+BAD_GATEWAY = {"status": 502, "body": "Bad Gateway", "content_type": "text/html"}
+
+
+def connected(page: Page) -> None:
+    page.wait_for_function("document.querySelector('#stream')._htmx?.sse && window.received.length > 0")
 
 
 def open_page(context: Any, query: str = "", errors: list[str] | None = None, *, clock: bool = False) -> Page:
@@ -432,10 +486,91 @@ def test_a_database_that_never_opens_does_not_stop_notifications(context: Any) -
 @pytest.mark.parametrize(("status", "body"), [(403, "Forbidden"), (500, "<h1>Server Error</h1>"), (502, "Bad Gateway")])
 def test_an_error_response_to_the_first_connect_leaves_the_element_alone(context: Any, status: int, body: str) -> None:
     # htmx swaps a 4xx or 5xx into the element: a refused topic, runserver's debug page, a proxy's error page.
-    context.route(
-        f"{ORIGIN}/events/**", lambda route: route.fulfill(status=status, body=body, content_type="text/html")
-    )
+    Events(context, {"status": status, "body": body, "content_type": "text/html"})
     page = open_page(context, "stream")
     page.evaluate("window.finished")
     page.wait_for_timeout(100)
     assert page.inner_html("#stream") == "<p>kept</p>"
+
+
+def test_a_first_connect_after_two_bad_gateways_connects(context: Any) -> None:
+    # A deploy restarts the server while a page loads.
+    events = Events(context, BAD_GATEWAY, BAD_GATEWAY)
+    page = open_page(context, "stream?scripts")
+    connected(page)
+    assert events.first_connects == 3
+    assert page.inner_html("#stream") == "<p>kept</p>"
+
+
+def test_a_first_connect_after_a_network_error_connects(context: Any) -> None:
+    Events(context, None)
+    connected(open_page(context, "stream?scripts"))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": 403, "body": "Forbidden", "content_type": "text/html"},
+        {"status": 429, "body": "Too Many Requests", "content_type": "text/html"},
+        # A login page after a redirect.
+        {"status": 200, "body": "<form>login</form>", "content_type": "text/html"},
+    ],
+)
+def test_a_lasting_refusal_is_not_retried_and_not_swapped(context: Any, answer: dict[str, Any]) -> None:
+    events = Events(context, answer)
+    page = open_page(context, "stream?scripts")
+    page.evaluate("window.finished")
+    page.wait_for_timeout(250)
+    assert events.first_connects == 1
+    assert page.inner_html("#stream") == "<p>kept</p>"
+
+
+def test_a_retry_pending_when_htmx_processes_the_element_again_connects_once(context: Any) -> None:
+    events = Events(context, BAD_GATEWAY)
+    page = open_page(context, "stream?scripts")
+    page.evaluate("window.finished")
+    page.evaluate("htmx.process(document.querySelector('#stream'))")
+    connected(page)
+    page.wait_for_timeout(200)
+    assert events.first_connects == 2
+
+
+def test_without_sse_scripts_a_failed_first_connect_stays_failed(context: Any) -> None:
+    events = Events(context, BAD_GATEWAY)
+    page = open_page(context, "stream")
+    page.evaluate("window.finished")
+    page.wait_for_timeout(250)
+    assert events.first_connects == 1
+
+
+def test_a_message_without_an_event_name_still_swaps(context: Any) -> None:
+    # hx-status:2xx="swap:none" must not reach the messages of an open stream.
+    message = messages.format_event(messages.Message(2, "public:news", "", "<p>live</p>"), "2:signed")
+    Events(context, {"body": messages.CONNECTED + message, "content_type": "text/event-stream"})
+    page = open_page(context, "stream?scripts")
+    page.wait_for_function("document.querySelector('#stream').innerHTML.includes('live')")
+
+
+def test_a_retry_due_while_another_connect_is_in_flight_opens_no_second_stream(context: Any) -> None:
+    # Two streams on one element would swap every message twice.
+    events = Events(context, BAD_GATEWAY)
+    page = open_page(context, "stream?scripts")
+    page.evaluate("window.finished")
+    page.evaluate(
+        """() => {
+          const element = document.querySelector('#stream');
+          window.slowNext(400);
+          htmx.ajax('GET', element.getAttribute('hx-sse:connect'), {source: element});
+        }"""
+    )
+    connected(page)
+    page.wait_for_timeout(200)
+    assert events.first_connects == 2
+
+
+def test_retries_stop_after_reconnect_max_attempts(context: Any) -> None:
+    events = Events(context, BAD_GATEWAY, BAD_GATEWAY, BAD_GATEWAY)
+    page = open_page(context, "stream?scripts&max=1")
+    page.evaluate("window.finished")
+    page.wait_for_timeout(400)
+    assert events.first_connects == 2

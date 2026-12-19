@@ -1,8 +1,9 @@
-"""{% sse_attrs %} for an htmx stream element, {% sse_notifications_script %} for notifications."""
+"""{% sse_attrs %} for an htmx stream element, {% sse_scripts %} for the package's scripts."""
 
 import asyncio
 import contextlib
 import json
+import warnings
 from typing import Any
 from urllib.parse import urlencode
 
@@ -44,7 +45,8 @@ def sse_attrs(
     `persistent` keeps the stream of a hidden tab open, so notifications arrive there.
     `config` holds further options of htmx's `sse` config, such as `reconnectDelay`.
     It leaves out empty topics. Without a topic it renders nothing, since the view refuses that.
-    An error answer to the first connect leaves the element unchanged.
+    An answer to the first connect that is no stream leaves the element unchanged.
+    sse_scripts loads stream.js, which retries a first connect that failed for a while.
     """
     # A missing template variable renders as "", a topic the view would refuse.
     names = [topic for topic in topics if topic]
@@ -62,8 +64,12 @@ def sse_attrs(
     if request is not None and (position := _position(since)) is not None:
         query.append(("since", EventIds(Owner.of_request(request), names).sign_position(position)))
     url = f"{reverse('pg_sse:stream')}?{urlencode(query)}"
-    # htmx swaps a 4xx or 5xx answer to the first connect into the element, such as a proxy's error page.
-    attrs = format_html('hx-sse:connect="{}" hx-status:4xx="swap:none" hx-status:5xx="swap:none"', url)
+    # htmx swaps any answer to the first connect that is no stream into the element,
+    # such as a proxy's error page or a login page. data-pg-sse marks the element for stream.js.
+    attrs = format_html(
+        'hx-sse:connect="{}" data-pg-sse hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"',
+        url,
+    )
     sse = {**(config or {}), **({"pauseOnBackground": False} if persistent else {})}
     if sse:
         attrs += format_html(' hx-config="{}"', json.dumps({"sse": sse}))
@@ -85,6 +91,24 @@ def _position(since: object) -> int | None:
 
 
 @register.simple_tag
+def sse_scripts(notifications: str = "") -> SafeString:
+    """The scripts of the package, deferred.
+
+    `stream.js` retries a stream's first connect after a network error or a 5xx answer,
+    such as a proxy's 502 during a deploy. htmx 4 reconnects only a stream that was open.
+    It acts on elements with `data-pg-sse`, which sse_attrs renders.
+
+    `notifications` adds `notifications.js` in its mode, "system" or "page";
+    see sse_notifications_script() for what each mode does.
+    Raises ValueError for another mode.
+    """
+    html = _script("stream.js")
+    if notifications:
+        html += _notifications_script(notifications)
+    return html
+
+
+@register.simple_tag
 def sse_notifications_script(mode: str = "system") -> SafeString:
     """The script that shows `notification` events.
 
@@ -99,9 +123,23 @@ def sse_notifications_script(mode: str = "system") -> SafeString:
     registered service worker, if the page has one.
     Raises ValueError for another mode.
     """
+    warnings.warn(
+        "sse_notifications_script is deprecated; use {% sse_scripts notifications=... %}. 0.10.0 removes it.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _notifications_script(mode)
+
+
+def _notifications_script(mode: str) -> SafeString:
     if mode not in MODES:
-        raise ValueError(f"sse_notifications_script takes a mode of {MODES}, not {mode!r}.")
-    src = static("django_pg_sse/notifications.js")
-    if mode == "system":
+        raise ValueError(f"The notifications mode is one of {MODES}, not {mode!r}.")
+    # System mode is the script's default, so its tag carries no data-mode.
+    return _script("notifications.js", mode if mode != "system" else None)
+
+
+def _script(name: str, mode: str | None = None) -> SafeString:
+    src = static(f"django_pg_sse/{name}")
+    if mode is None:
         return format_html('<script src="{}" defer></script>', src)
     return format_html('<script src="{}" data-mode="{}" defer></script>', src, mode)
