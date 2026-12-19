@@ -30,12 +30,13 @@ def sse_attrs(
     notifications: bool = False,
     persistent: bool = False,
     config: dict[str, Any] | None = None,
-    since: int | str | None = None,
+    since: int | None = None,
 ) -> SafeString:
     """The `hx-sse:connect` attribute for `topics`, and `hx-config` when needed.
 
     The URL carries the position the page rendered at, which a first connect replays from.
-    `since` passes one from stream_position(); without it, the tag reads it, except in an async context.
+    `since` passes one from stream_position(). Without an int, the tag reads it, except in an async context.
+    A missing variable passes "", so a misspelled `since=` also makes the tag read it.
 
     `user` adds `user:<pk>` of a logged-in user, `notifications` its notification_topic().
     Both need a rendering with a request.
@@ -67,7 +68,7 @@ def sse_attrs(
     return attrs
 
 
-def _position(since: int | str | None) -> int | None:
+def _position(since: object) -> int | None:
     # A missing template variable resolves to "", which would sign an empty position.
     if isinstance(since, int):
         return since

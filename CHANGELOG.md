@@ -6,13 +6,15 @@
 - **`broadcast()` refuses every event name starting with `pg-sse:`.**
   The package names its own events with this prefix. 0.7.0 announced the change with a `DeprecationWarning`.
   Such a name now raises `ValueError`, like the other reserved names.
+- **`sse_attrs` without `since=` queries the database once per render.**
+  A `SimpleTestCase` that renders it fails, since `SimpleTestCase` forbids queries.
+  Use `TestCase`, or pass `since=` from `stream_position()`.
 
 ### 🚀 Features
 - **A page receives the events sent between its render and its first connect.**
   `sse_attrs` adds the position the page rendered at to the stream URL, signed for the owner and topics.
   The first connect replays from it; the position expires after 10 minutes.
   `stream_position()` and `astream_position()` read it in a view before the page's queries, for `since=`.
-  Without `since=`, `sse_attrs` queries once per render, so a `SimpleTestCase` rendering it needs `since=`.
 - **`abroadcast_present(topic, render, ...)` broadcasts a topic's rendered presence list.**
   In a receiver it sends after the new setting `PRESENCE_LIST_DELAY`, 0.5 seconds by default.
   Calls for the topic meanwhile join that send, so a wave of joins sends one list per worker.
