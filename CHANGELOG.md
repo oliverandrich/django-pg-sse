@@ -2,12 +2,21 @@
 
 ## Unreleased
 
+### 🚀 Features
+- **The new tag `{% sse_scripts %}` retries a stream's failed first connect, such as during a deploy.**
+  Its `stream.js` retries after a network error or a 5xx, with htmx's reconnect options; a 4xx gets none.
+  `notifications="system"` or `"page"` also loads `notifications.js`.
+
+### ⚠️ Deprecations
+- **`sse_notifications_script` is deprecated; 0.10.0 removes it.**
+  Use `{% sse_scripts notifications="system" %}` or `"page"`. It emits a `DeprecationWarning`.
+
 ### 🐛 Bug Fixes
-- **An error answer to a stream's first connect no longer replaces the element's content.**
-  htmx swapped any 4xx or 5xx answer into the element with `hx-sse:connect`.
-  That put a refused topic's 403, a proxy's 502 page or Django's debug page into the page.
-  `sse_attrs` now renders `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
-  Write both attributes yourself where you build `hx-sse:connect` without the tag.
+- **An answer to a stream's first connect that is no stream no longer replaces the element's content.**
+  htmx swapped any such answer into the element with `hx-sse:connect`.
+  That put a refused topic's 403, a login page, a proxy's 502 page or Django's debug page into the page.
+  `sse_attrs` now renders `hx-status:2xx`, `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
+  Write these attributes yourself where you build `hx-sse:connect` without the tag.
 - **A reader back after the grace period is reported as joined again.**
   A worker that stopped left its readers' rows closed, and only a sweep deletes them.
   A reconnect before that sweep counted the old row as present, so no `presence_changed` was sent.

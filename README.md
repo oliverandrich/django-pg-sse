@@ -50,6 +50,7 @@ broadcast("public:news", '<ul id="news" hx-swap-oob="beforeend"><li>Hi</li></ul>
 
 ```html+django
 {% load pg_sse %}
+{% sse_scripts %}
 <ul id="news"></ul>
 <div {% sse_attrs "public:news" user=True %}></div>
 ```

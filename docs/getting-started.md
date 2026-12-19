@@ -48,6 +48,9 @@ A page opens one stream for all its topics:
 
 ```html+django
 {% load pg_sse %}
+<head>
+  {% sse_scripts %}
+</head>
 <ul id="news"></ul>
 <div {% sse_attrs "public:news" user=True %}></div>
 ```
@@ -61,9 +64,16 @@ Other kinds, such as `room:`, need a policy of their own; see [Who may read a to
 
 `sse_attrs` renders `hx-sse:connect` with the stream URL and the encoded topics.
 Add any other attribute to the element yourself. Without a topic it renders nothing.
-It also renders `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
-htmx would otherwise swap an error answer to the first connect into the element.
-Such answers include a refused topic, a proxy's 502 page during a deploy and Django's debug page under `runserver`.
+It also renders `data-pg-sse` and `hx-status:2xx`, `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
+htmx would otherwise swap an answer to the first connect that is no stream into the element.
+Such answers include a refused topic, a login page, a proxy's 502 page and Django's debug page under `runserver`.
+With `htmx.config.implicitInheritance = true`, elements inside inherit these attributes.
+Their successful answers then no longer swap, so keep htmx elements out of the stream element.
+
+`sse_scripts` loads `django_pg_sse/stream.js`. It retries a first connect that failed with a network error or a 5xx.
+htmx reconnects a stream that was open, but not one whose first connect failed, such as during a deploy.
+The retries use the reconnect options of `htmx.config.sse` and of the element's `hx-config` JSON.
+A 4xx or a page that is no stream gets no retry.
 
 - `user=True` adds `user:<pk>` for a logged-in user.
 - `notifications=True` adds `notify:<pk>` for a logged-in user; see [Browser notifications](notifications.md).
@@ -74,8 +84,8 @@ Such answers include a refused topic, a proxy's 502 page during a deploy and Dja
 Without the tag, for example in Jinja, build the attribute from the stream URL:
 
 ```html
-<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7"
-     hx-status:4xx="swap:none" hx-status:5xx="swap:none"></div>
+<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7" data-pg-sse
+     hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"></div>
 ```
 
 ## Next steps

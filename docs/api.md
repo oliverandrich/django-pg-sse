@@ -32,6 +32,7 @@ Load them with `{% load pg_sse %}`.
 
 ```{eval-rst}
 .. autofunction:: django_pg_sse.templatetags.pg_sse.sse_attrs
+.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_scripts
 .. autofunction:: django_pg_sse.templatetags.pg_sse.sse_notifications_script
 ```
 

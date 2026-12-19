@@ -24,6 +24,7 @@ src/django_pg_sse/
 ├── models.py        # StreamEvent, the stored events
 ├── templatetags/pg_sse.py  # sse_attrs and sse_notifications_script
 ├── static/django_pg_sse/notifications.js  # system and page mode; tests/test_browser.py runs it in Chromium
+├── static/django_pg_sse/stream.js  # retries a failed first connect; tests/test_browser.py runs it in Chromium
 ├── management/commands/prune_stream_events.py
 └── presence/        # optional app django_pg_sse.presence, label django_pg_sse_presence
     ├── __init__.py  # Presence, presence_changed, user_identity; present() and apresent() lazily
@@ -132,6 +133,13 @@ src/django_pg_sse/
   `_write()` ignores them too, so a reader back after a stopped worker's grace period joins again.
 - `present()` reads through `hub_database()` and bypasses routers: a standby refuses UNLOGGED tables.
 - An identity is visible to every reader of the topic, so it must never contain a session key.
+- htmx 4 swaps an answer to the first connect that is no stream into the element and never retries it.
+  `sse_attrs` therefore renders `hx-status:2xx`, `4xx` and `5xx` with `swap:none`.
+  htmx reads `hx-status` only for such answers; an open stream's messages still swap.
+  Under `implicitInheritance` elements inside inherit them.
+  `stream.js` retries elements with `data-pg-sse` after a network error or a 5xx, without an open stream.
+  It retries a 4xx never, since a refused topic or a login page lasts.
+  It skips a retry while a connect is in flight: the extension would open a second stream.
 - `notifications.js` checks and records a shown id under the Web Lock `pg-sse:notifications`.
   `settled()` in `tests/test_browser.py` requests the same lock to wait for those decisions.
   Web Locks need a secure context, so the browser tests serve `https://pg-sse.test`.

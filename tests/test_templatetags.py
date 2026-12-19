@@ -20,7 +20,8 @@ def render(source: str, user: User | AnonymousUser | None = None, **context: obj
 
 
 # The attributes that keep htmx from swapping an error answer to the first connect into the element.
-STATUS = ' hx-status:4xx="swap:none" hx-status:5xx="swap:none"'
+# data-pg-sse marks the element for stream.js; hx-status keeps htmx from swapping an answer that is no stream.
+STATUS = ' data-pg-sse hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"'
 
 
 def connect_url(html: str) -> str:
@@ -135,26 +136,38 @@ class BrokenTransactionTest(TestCase):
         self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS)
 
 
-class SseNotificationsScriptTest(SimpleTestCase):
-    def test_renders_the_deferred_script(self):
-        html = render("{% sse_notifications_script %}")
-        self.assertEqual(html, '<script src="/static/django_pg_sse/notifications.js" defer></script>')
+STREAM_SCRIPT = '<script src="/static/django_pg_sse/stream.js" defer></script>'
+NOTIFICATIONS_SCRIPT = '<script src="/static/django_pg_sse/notifications.js"{} defer></script>'
 
-    def test_page_mode_is_a_data_attribute(self):
-        html = render('{% sse_notifications_script mode="page" %}')
-        expected = '<script src="/static/django_pg_sse/notifications.js" data-mode="page" defer></script>'
-        self.assertEqual(html, expected)
 
-    def test_system_mode_renders_the_default_script(self):
-        html = render('{% sse_notifications_script mode="system" %}')
-        self.assertEqual(html, '<script src="/static/django_pg_sse/notifications.js" defer></script>')
+class SseScriptsTest(SimpleTestCase):
+    def test_renders_the_stream_script(self):
+        self.assertEqual(render("{% sse_scripts %}"), STREAM_SCRIPT)
+
+    def test_notifications_adds_the_notifications_script_in_its_mode(self):
+        self.assertEqual(
+            render('{% sse_scripts notifications="system" %}'), STREAM_SCRIPT + NOTIFICATIONS_SCRIPT.format("")
+        )
+        self.assertEqual(
+            render('{% sse_scripts notifications="page" %}'),
+            STREAM_SCRIPT + NOTIFICATIONS_SCRIPT.format(' data-mode="page"'),
+        )
 
     def test_refuses_an_unknown_mode(self):
         with self.assertRaisesMessage(ValueError, "'toast'"):
-            render('{% sse_notifications_script mode="toast" %}')
+            render('{% sse_scripts notifications="toast" %}')
 
-    def test_the_script_ships_with_the_package(self):
+    def test_the_scripts_ship_with_the_package(self):
         from django.contrib.staticfiles import finders
 
         with self.settings(INSTALLED_APPS=["django.contrib.staticfiles", "django_pg_sse"]):
+            self.assertIsNotNone(finders.find("django_pg_sse/stream.js"))
             self.assertIsNotNone(finders.find("django_pg_sse/notifications.js"))
+
+
+class SseNotificationsScriptTest(SimpleTestCase):
+    def test_is_deprecated_and_still_renders_the_script(self):
+        # 0.9.0 deprecates it for sse_scripts; 0.10.0 removes it.
+        with self.assertWarnsRegex(DeprecationWarning, "sse_scripts.*0.10.0"):
+            html = render('{% sse_notifications_script mode="page" %}')
+        self.assertEqual(html, NOTIFICATIONS_SCRIPT.format(' data-mode="page"'))
