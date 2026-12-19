@@ -375,6 +375,29 @@ class ExpiryTest(PresenceTestCase):
         self.assertEqual(await apresent(ROOM), [])
 
     @stops_the_hub
+    async def test_a_reader_back_after_its_row_is_gone_joins_again(self):
+        # A worker that stopped sweeps nothing, so the old row stays until another worker's sweep.
+        for closed in (True, False):
+            with self.subTest(closed=closed):
+                await sync_to_async(self.truncate)()
+                self.changes.clear()
+                client, user = await self.client_for(f"ada{int(closed)}")
+                await sync_to_async(self.insert_row)(f"user:{user.pk}", closed=closed)
+                await self.open_stream(ROOM, client=client)
+                ada = Presence(f"user:{user.pk}", {"name": user.username})
+                self.assertEqual(self.changes, [(ROOM, (ada,), ())])
+
+    @stops_the_hub
+    async def test_the_sweep_after_a_return_reports_no_leave(self):
+        client, user = await self.client_for("ada")
+        await sync_to_async(self.insert_row)(f"user:{user.pk}", closed=True)
+        await self.open_stream(ROOM, client=client)
+        self.changes.clear()
+        await tracker.get_tracker().sweep()
+        self.assertEqual(self.changes, [])
+        self.assertEqual(await sync_to_async(self.rows)(), 1)
+
+    @stops_the_hub
     async def test_concurrent_sweeps_report_a_leave_once(self):
         # Every worker sweeps; only one may report each leave.
         await sync_to_async(self.insert_row)("user:99")

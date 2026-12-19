@@ -247,13 +247,14 @@ async def _write(pool: StreamPool, rows: list[Row]) -> tuple[Changes, Changes]:
 
 
 async def _newest_metas(tx: Transaction, pairs: list[Pair]) -> dict[Pair, dict[str, Any]]:
-    """The meta of the newest row of each of `pairs` that has a row."""
+    """The meta of the newest row of each of `pairs` that has a row not GONE."""
+    # A GONE row stays until a sweep deletes it, and a stopped worker sweeps nothing.
     rows = await tx.fetch(
         _query(
-            f"SELECT DISTINCT ON (topic, identity) topic, identity, meta FROM {{}} WHERE {PAIRS} "
+            f"SELECT DISTINCT ON (topic, identity) topic, identity, meta FROM {{}} WHERE {PAIRS} AND NOT {GONE} "
             "ORDER BY topic, identity, id DESC"
         ),
-        _columns(pairs),
+        [*_columns(pairs), GRACE_SECONDS, EXPIRE_SECONDS],
     )
     return {(topic, identity): meta for topic, identity, meta in rows}
 
