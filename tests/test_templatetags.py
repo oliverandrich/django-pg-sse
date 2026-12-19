@@ -19,6 +19,10 @@ def render(source: str, user: User | AnonymousUser | None = None, **context: obj
     return Template("{% load pg_sse %}" + source).render(Context({"request": request, **context}))
 
 
+# The attributes that keep htmx from swapping an error answer to the first connect into the element.
+STATUS = ' hx-status:4xx="swap:none" hx-status:5xx="swap:none"'
+
+
 def connect_url(html: str) -> str:
     """The stream URL of the `hx-sse:connect` attribute in `html`."""
     match = re.search(r'hx-sse:connect="([^"]*)"', html)
@@ -39,19 +43,21 @@ class SseAttrsTest(SimpleTestCase):
 
     def test_renders_the_stream_url_with_every_topic(self):
         html = render('{% sse_attrs "public:news" room %}', room="room:1 & 2")
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=room%3A1+%26+2"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=room%3A1+%26+2"' + STATUS)
 
     def test_notifications_add_the_users_notify_topic(self):
         html = render('{% sse_attrs "public:news" notifications=True %}', user=User(pk=7))
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"' + STATUS)
 
     def test_user_adds_the_users_own_topic(self):
         html = render('{% sse_attrs "public:news" user=True notifications=True %}', user=User(pk=7))
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7&amp;topic=notify%3A7"')
+        self.assertEqual(
+            html, 'hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7&amp;topic=notify%3A7"' + STATUS
+        )
 
     def test_an_anonymous_user_gets_no_user_topic(self):
         self.assertEqual(
-            render('{% sse_attrs "public:news" user=True %}'), 'hx-sse:connect="/events/?topic=public%3Anews"'
+            render('{% sse_attrs "public:news" user=True %}'), 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS
         )
 
     def test_notifications_need_no_request_context_processor(self):
@@ -63,7 +69,7 @@ class SseAttrsTest(SimpleTestCase):
 
     def test_an_anonymous_user_gets_no_notify_topic(self):
         html = render('{% sse_attrs "public:news" notifications=True %}')
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS)
 
     def test_without_a_topic_it_renders_nothing(self):
         # The view refuses a stream without topics, so no element should connect.
@@ -72,7 +78,7 @@ class SseAttrsTest(SimpleTestCase):
     def test_an_empty_topic_is_left_out(self):
         # A missing template variable renders as "", which the view would refuse.
         html = render('{% sse_attrs "public:news" missing %}')
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS)
         self.assertEqual(render("{% sse_attrs missing %}"), "")
 
     def test_persistent_keeps_a_hidden_tabs_stream_open(self):
@@ -109,7 +115,7 @@ class RenderPositionTest(SimpleTestCase):
 
     def test_without_a_request_the_url_carries_no_position(self):
         html = Template('{% load pg_sse %}{% sse_attrs "public:news" %}').render(Context())
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS)
 
     def test_in_an_async_context_only_since_adds_a_position(self):
         async def in_the_event_loop() -> tuple[str, str]:
@@ -126,7 +132,7 @@ class BrokenTransactionTest(TestCase):
         with transaction.atomic():
             transaction.set_rollback(True)
             html = render('{% sse_attrs "public:news" %}')
-        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"')
+        self.assertEqual(html, 'hx-sse:connect="/events/?topic=public%3Anews"' + STATUS)
 
 
 class SseNotificationsScriptTest(SimpleTestCase):

@@ -61,6 +61,9 @@ Other kinds, such as `room:`, need a policy of their own; see [Who may read a to
 
 `sse_attrs` renders `hx-sse:connect` with the stream URL and the encoded topics.
 Add any other attribute to the element yourself. Without a topic it renders nothing.
+It also renders `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
+htmx would otherwise swap an error answer to the first connect into the element.
+Such answers include a refused topic, a proxy's 502 page during a deploy and Django's debug page under `runserver`.
 
 - `user=True` adds `user:<pk>` for a logged-in user.
 - `notifications=True` adds `notify:<pk>` for a logged-in user; see [Browser notifications](notifications.md).
@@ -71,7 +74,8 @@ Add any other attribute to the element yourself. Without a topic it renders noth
 Without the tag, for example in Jinja, build the attribute from the stream URL:
 
 ```html
-<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7"></div>
+<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=user%3A7"
+     hx-status:4xx="swap:none" hx-status:5xx="swap:none"></div>
 ```
 
 ## Next steps

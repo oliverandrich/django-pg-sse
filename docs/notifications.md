@@ -40,6 +40,7 @@ Without the tag, the element above reads:
 
 ```html
 <div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7"
+     hx-status:4xx="swap:none" hx-status:5xx="swap:none"
      hx-config="{&quot;sse&quot;: {&quot;pauseOnBackground&quot;: false}}"></div>
 ```
 
