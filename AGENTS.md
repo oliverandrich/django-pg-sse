@@ -129,6 +129,7 @@ src/django_pg_sse/
   after `GRACE_SECONDS`, so a reconnect in that time changes nothing.
 - A sweep deletes rows closed past `GRACE_SECONDS` or without a heartbeat for `EXPIRE_SECONDS`.
   `present()` skips the same rows through `GONE`, even before a sweep runs.
+  `_write()` ignores them too, so a reader back after a stopped worker's grace period joins again.
 - `present()` reads through `hub_database()` and bypasses routers: a standby refuses UNLOGGED tables.
 - An identity is visible to every reader of the topic, so it must never contain a session key.
 - `notifications.js` checks and records a shown id under the Web Lock `pg-sse:notifications`.

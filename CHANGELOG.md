@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Bug Fixes
+- **A reader back after the grace period is reported as joined again.**
+  A worker that stopped left its readers' rows closed, and only a sweep deletes them.
+  A reconnect before that sweep counted the old row as present, so no `presence_changed` was sent.
+  Other tabs then never listed the reader. The same held for a row expired after a crash.
+
 ## 0.8.0 (2026-12-19)
 
 ### 💥 Breaking Changes
