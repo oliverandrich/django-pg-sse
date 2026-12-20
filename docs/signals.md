@@ -1,5 +1,8 @@
 # Signals
 
+The signals report each stream as it opens and ends, for metrics, logs or state of your own.
+The [presence](presence.md) app builds on them.
+
 `django_pg_sse.signals` sends `stream_opened` when a stream's subscription is in place.
 It sends `stream_closed` when that stream ends, also after a disconnect during `stream_opened`.
 A process that is killed sends no `stream_closed`.

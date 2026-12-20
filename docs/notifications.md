@@ -10,16 +10,9 @@ from django_pg_sse import notify
 notify(user, "New message", body="Ada wrote", url="/chat/1/")
 ```
 
-The event is named `notification` and carries JSON on the topic `notify:<pk>`.
-`notification_topic(user)` returns that topic. The default policy opens it to that user alone.
-The JSON holds `id`, `title`, `tag` and `max_age`, plus `body`, `url`, `icon` and `data` when set.
-`tag` defaults to `id`. A notification replaces an earlier one with the same tag.
-An explicit tag is also the `latest` key, so a replay skips the replaced notifications.
-Reuse a tag only for a notification that replaces the earlier one; a replay drops the earlier one's content.
-A replay skips a notification after `max_age` seconds, five minutes by default.
-`data` carries further JSON for a script of your own; `notifications.js` ignores it.
+## Setup
 
-The template tags add the topic to the page's stream and load the script that shows notifications:
+The template tags add the user's notification topic to the page's stream and load the script that shows them:
 
 ```html+django
 {% load pg_sse %}
@@ -34,20 +27,11 @@ The template tags add the topic to the page's stream and load the script that sh
 
 `notifications=True` adds `notify:<pk>` for a logged-in user. A `CAN_SUBSCRIBE` of your own must allow it,
 or the view refuses the whole stream.
-`persistent=True` sets `pauseOnBackground: false`, so a hidden tab keeps its stream open.
-[The template tag](getting-started.md#the-template-tag) lists the other options.
-Without the tag, the element above reads:
-
-```html
-<div hx-sse:connect="/events/?topic=public%3Anews&amp;topic=notify%3A7" data-pg-sse
-     hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"
-     hx-config="{&quot;sse&quot;: {&quot;pauseOnBackground&quot;: false}}"></div>
-```
-
+`persistent=True` keeps the stream of a hidden tab open, so notifications arrive there too.
 `sse_scripts notifications="system"` loads `django_pg_sse/notifications.js` besides `stream.js`.
-`sse_notifications_script`, which loads only `notifications.js`, is deprecated and goes in 0.10.0.
-The script listens for the DOM event that htmx dispatches for each `notification` event.
 An element with `data-pg-sse-enable-notifications` asks for permission on click and hides once decided.
+[Without the tags](getting-started.md#without-the-tags) shows the markup for Jinja.
+
 The script shows a notification in one of two modes.
 
 ## System mode
@@ -107,23 +91,11 @@ It also reaches users who never grant permission.
 With IndexedDB and Web Locks, each notification is shown once per browser profile and site.
 That holds whatever the number of open tabs. Without them, two tabs can both show one notification.
 Shown means rendered as a toast or as a system notification. Dismissing does not matter.
+While a notification can still be replayed, IndexedDB and Web Locks keep a reconnect or reload from showing it twice.
 
-In page mode, the tab with focus shows it at once.
-A visible tab without focus waits 100 milliseconds, a hidden tab 500 milliseconds.
-So a focused tab wins over a visible one, and a visible one over a hidden one.
-The order rests on these delays. A visible tab that receives the event over 500 milliseconds
-after a hidden one comes second, and the hidden tab shows a system notification.
+In page mode, a tab with focus wins over a visible one, and a visible one over a hidden one.
+The order rests on short delays: a visible tab waits 100 milliseconds, a hidden tab 500.
 In system mode, any tab shows it at once.
-
-The tabs record the ids of shown notifications in IndexedDB under a Web Lock.
-So two tabs never both show one notification, even when both receive it at the same moment.
-Each id stays until the notification's `max_age` ends, as long as a replay can deliver it.
-A replay after a reconnect therefore never shows a notification a second time.
-The key is the id, not the tag. A newer notification with the same tag is shown and replaces the earlier one.
-
-Without IndexedDB, each tab keeps its own ids. The tag still merges system notifications.
-Without Web Locks, two tabs that receive a notification at the same moment can both show it.
-Releases before 0.7.0 kept the last 100 ids in `localStorage`; the script removes that key.
 
 ## Hidden tabs and closed tabs
 
@@ -139,3 +111,15 @@ Chrome on Android refuses `new Notification()`. The script then uses a service w
 Its `notificationclick` handler finds the URL in `event.notification.data.url`.
 Stored events are pruned after `PG_SSE["RETENTION_HOURS"]`, so they are no inbox.
 Keep notifications a user must not miss in a model of your own.
+
+## The notification's fields
+
+The event is named `notification` and carries JSON on the topic `notify:<pk>`.
+`notification_topic(user)` returns that topic. The default policy opens it to that user alone.
+The JSON holds `id`, `title`, `tag` and `max_age`, plus `body`, `url`, `icon` and `data` when set.
+`data` carries further JSON for a script of your own; `notifications.js` ignores it.
+
+`tag` defaults to `id`. A notification replaces an earlier one with the same tag.
+An explicit tag is also the `latest` key, so a replay skips the replaced notifications.
+Reuse a tag only for a notification that replaces the earlier one; a replay drops the earlier one's content.
+A replay skips a notification after `max_age` seconds, five minutes by default.

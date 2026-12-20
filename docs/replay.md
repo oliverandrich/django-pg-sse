@@ -1,29 +1,19 @@
 # Replay
 
 Every event is stored. A reconnecting browser sends `Last-Event-ID` and receives what it missed.
-Before it waits for events, a stream sends its position as an event named `pg-sse:position`.
-A stream that has received no event then resumes too.
-Event ids are signed with `SECRET_KEY` for the user, the session and the topics of the stream.
-An unsigned id, or one signed for another stream, replays nothing; the stream starts with live events.
-A `close_streams()` for the owner after the id also skips the replay.
-The events from the time without access then stay unread.
+A stream that has received no event yet resumes too.
 Run `manage.py prune_stream_events` regularly, for example hourly; it deletes events older than
 `PG_SSE["RETENTION_HOURS"]` (default 24).
 
 ## From the render
 
 A page renders its state, such as a chat history, and htmx opens the stream afterwards.
-`{% sse_attrs %}` puts the position the page rendered at into the stream URL as `since`.
-The first connect replays the events after it, so an event sent while the page loads still arrives.
-The position is signed like an event id, for the owner and the topics, and holds for 10 minutes.
-A cached or long-hidden page therefore connects with live events only.
+An event sent in between would be lost.
+`{% sse_attrs %}` therefore puts the position the page rendered at into the stream URL as `since`.
+The first connect replays the events after it.
 A reconnect sends `Last-Event-ID`, which takes precedence over `since`.
 
-The tag reads the position when it renders.
-A query that runs before the tag can miss an event that commits between the two.
-A query after the tag can show an event that the replay then sends again.
-`StreamPositionMiddleware` reads the position before the view.
-This closes the gap between the view's queries and the render:
+`StreamPositionMiddleware` reads that position before the view runs its queries:
 
 ```python
 MIDDLEWARE = [
@@ -32,12 +22,14 @@ MIDDLEWARE = [
 ]
 ```
 
-It reads for every request that accepts `text/html`, except a stream's connect.
+Without it, the tag reads the position when it renders, after the view's queries.
+An event that commits between the two then shows neither on the page nor in the replay.
+In an async context, the tag reads no position at all; the middleware gives async views one.
+
+The middleware reads for every request that accepts `text/html`, except a stream's connect.
 That costs one index query per such request, also for a page without a stream.
 A view without queries of its own then opens a database connection.
-It also gives an async view a position, which the tag cannot read in an async context.
-A view that calls `close_streams()` gets a position read at render instead, after the close.
-`since` takes precedence over the middleware's position.
+
 Without the middleware, read the position in the view before the page's queries:
 
 ```python
@@ -54,11 +46,8 @@ def room(request, pk):
 <div {% sse_attrs "room:1" since=position %}></div>
 ```
 
-An async view uses `await astream_position()`; the tag cannot query in an async context.
-A view that calls `close_streams()` reads the position after the close.
-A position before the owner's close makes the stream skip its replay.
-An event that arrives twice appends twice with `hx-swap-oob="beforeend:..."`.
-Give each rendered item a stable id, such as `id="message-42"`, and swap that id instead.
+An async view uses `await astream_position()`. `since` takes precedence over the middleware's position.
+A page's queries can show an event that the replay then sends again; see [Duplicates](sending.md#duplicates).
 
 ## Snapshots
 
@@ -70,7 +59,6 @@ broadcast("room:1", online_html, latest="online")
 ```
 
 An open stream receives every snapshot as it is sent.
-The hub's catch-up after a lost `LISTEN` connection is a replay and skips replaced snapshots too.
 Events without `latest` are replayed in full.
 
 ## Expiry
@@ -82,15 +70,28 @@ Some events are news only for a while, such as a notification.
 broadcast("public:news", banner_html, max_age=300)
 ```
 
+An open stream receives the event as it is sent.
 The database clock sets the expiry, so the clocks of browsers and workers do not matter.
-An open stream receives the event as it is sent, and the catch-up skips it once expired.
 An expired snapshot still replaces older ones with its key, so a replay then sends none of them.
 
 ## Hidden tabs
 
 htmx's `hx-sse` closes the stream of a hidden tab and reconnects when the tab is visible again.
 The replay then delivers what the tab missed, in order.
-A tab hidden for longer than the retention misses the events pruned meanwhile.
 More than 500 missed events end the stream after one batch, and the next reconnect fetches the next batch.
 `{% sse_attrs ... persistent=True %}` keeps a hidden tab's stream open.
 It renders `hx-config='{"sse": {"pauseOnBackground": false}}'` on the stream element.
+
+## When a replay is skipped
+
+The stream then starts with live events only.
+
+- The id or position is unsigned, or signed for another user, session or set of topics.
+  Ids and positions are signed with `SECRET_KEY`.
+- A `close_streams()` for the owner came after the id or position.
+  The events from the time without access stay unread.
+  A view that calls `close_streams()` therefore reads its position after the close.
+  With the middleware, the tag does that by itself.
+- The position from the render is older than 10 minutes, as on a cached or long-hidden page.
+
+A replay cannot send events that `prune_stream_events` already deleted.

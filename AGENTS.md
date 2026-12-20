@@ -172,6 +172,14 @@ Its links point to Read the Docs, so they work on GitHub and PyPI.
 `mise run serve-docs` rebuilds on change.
 `tests/test_docs.py` fails when a module or an exported name lacks a docstring.
 
+A guide in `docs/` follows these rules:
+
+- A section shows the use first; limits and errors follow.
+- Common cases come first; edge cases close the guide. A rare edge case gets no complex recipe.
+- Attributes, limits, wire formats and the hub's internals belong in the API reference or `deployment.md`.
+- Each sentence answers a question the reader has at that point.
+- A promise names its condition in the same sentence, and every term is unambiguous.
+
 ## Tests
 
 The suite needs a PostgreSQL server; `tests/settings.py` reads `POSTGRES_*` variables and
