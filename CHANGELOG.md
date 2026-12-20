@@ -1,13 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-20)
 
 ### 🚀 Features
-- **`StreamPositionMiddleware` reads the render position before the view.**
-  An event that committed after the view's queries and before the render no longer goes missing.
+- **The opt-in `StreamPositionMiddleware` reads the render position before the view.**
+  With it, an event that commits between the view's queries and the render replays on the first connect.
+  It also gives async views a position.
 - **The new tag `{% sse_scripts %}` retries a stream's failed first connect, such as during a deploy.**
   Its `stream.js` retries after a network error or a 5xx, with htmx's reconnect options; a 4xx gets none.
   `notifications="system"` or `"page"` also loads `notifications.js`.
+  It retries elements with `data-pg-sse`, which `sse_attrs` renders; add it where you build the element yourself.
 
 ### ⚠️ Deprecations
 - **`sse_notifications_script` is deprecated; 0.10.0 removes it.**
@@ -23,6 +25,12 @@
   A worker that stopped left its readers' rows closed, and only a sweep deletes them.
   A reconnect before that sweep counted the old row as present, so no `presence_changed` was sent.
   Other tabs then never listed the reader. The same held for a row expired after a crash.
+
+### 📚 Documentation
+- **The guides show the use first and move limits and internals to the end or the reference.**
+  `sending.md` gains "Sync and async views" and "Reserved names".
+  `replay.md` collects the cases without replay under "When a replay is skipped".
+- **The deployment guide quotes the load test of the new demo chat,** with rooms, direct messages and presence.
 
 ## 0.8.0 (2026-12-19)
 
