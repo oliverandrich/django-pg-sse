@@ -16,6 +16,7 @@
 ```{eval-rst}
 .. autofunction:: django_pg_sse.stream_position
 .. autofunction:: django_pg_sse.astream_position
+.. autoclass:: django_pg_sse.middleware.StreamPositionMiddleware
 ```
 
 ## Browser notifications

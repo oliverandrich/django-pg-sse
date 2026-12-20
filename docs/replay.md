@@ -22,7 +22,22 @@ A reconnect sends `Last-Event-ID`, which takes precedence over `since`.
 The tag reads the position when it renders.
 A query that runs before the tag can miss an event that commits between the two.
 A query after the tag can show an event that the replay then sends again.
-For an exact position, read it in the view before the page's queries:
+`StreamPositionMiddleware` reads the position before the view, so no event is missed:
+
+```python
+MIDDLEWARE = [
+    # ...
+    "django_pg_sse.middleware.StreamPositionMiddleware",
+]
+```
+
+It reads for every request that accepts `text/html`, except a stream's connect.
+That costs one index query per such request, also for a page without a stream.
+A view without queries of its own then opens a database connection.
+It also gives an async view a position, which the tag cannot read in an async context.
+A view that calls `close_streams()` gets a position read at render instead, after the close.
+`since` takes precedence over the middleware's position.
+Without the middleware, read the position in the view before the page's queries:
 
 ```python
 from django_pg_sse import stream_position
@@ -39,6 +54,8 @@ def room(request, pk):
 ```
 
 An async view uses `await astream_position()`; the tag cannot query in an async context.
+A view that calls `close_streams()` reads the position after the close.
+A position before the owner's close makes the stream skip its replay.
 An event that arrives twice appends twice with `hx-swap-oob="beforeend:..."`.
 Give each rendered item a stable id, such as `id="message-42"`, and swap that id instead.
 

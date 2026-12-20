@@ -3,6 +3,7 @@
 import contextlib
 import functools
 import json
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
@@ -193,6 +194,10 @@ def _publish_sql(*, lock_timeout: bool = False) -> str:
     """
 
 
+# The render position StreamPositionMiddleware read before the view, for the request.
+page_read: ContextVar[int | None] = ContextVar("pg_sse_page_read", default=None)
+
+
 @async_unsafe
 def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase | None = None) -> None:
     """End the open streams of `user` or of one session, once the current transaction commits.
@@ -215,6 +220,8 @@ def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase 
     )
     for topic in owner.close_topics:
         _broadcast(topic, "")
+    # A position before the close would make the page's stream skip its replay; sse_attrs reads anew.
+    page_read.set(None)
 
 
 # The sync functions use the database connection, so they run in Django's sync thread.

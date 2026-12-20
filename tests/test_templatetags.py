@@ -10,6 +10,7 @@ from django.template import Context, Template, engines
 from django.test import RequestFactory, SimpleTestCase, TestCase
 
 from django_pg_sse.messages import EventIds, Owner
+from django_pg_sse.publish import page_read
 from django_pg_sse.templatetags import pg_sse
 
 
@@ -100,6 +101,13 @@ class RenderPositionTest(SimpleTestCase):
     def setUp(self) -> None:
         # The newest event id, which the tag would read from the database.
         self.enterContext(mock.patch.object(pg_sse, "stream_position", return_value=42))
+
+    def test_the_middleware_position_comes_before_the_tags_own_and_since_before_both(self):
+        token = page_read.set(9)
+        self.addCleanup(page_read.reset, token)
+        for source, expected in (('{% sse_attrs "public:news" %}', 9), ('{% sse_attrs "public:news" since=7 %}', 7)):
+            with self.subTest(source=source):
+                self.assertEqual(rendered_position(render(source), "public:news"), expected)
 
     def test_the_url_carries_the_position_signed_for_the_owner_and_topics(self):
         html = render('{% sse_attrs "public:news" %}')

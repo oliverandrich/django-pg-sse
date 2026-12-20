@@ -8,19 +8,20 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable, Coroutine
 from datetime import timedelta
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 from unittest import mock
 
 import psycopg
 from asgiref.sync import ThreadSensitiveContext, sync_to_async
+from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import AnonymousUser, User
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import ImproperlyConfigured, SynchronousOnlyOperation
 from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
-from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBase, StreamingHttpResponse
 from django.template import Context, Template
 from django.test import (
     AsyncClient,
@@ -36,6 +37,7 @@ from psycopg import sql
 
 from django_pg_sse import hub as hub_module
 from django_pg_sse import messages, notifications, permissions, publish, signals, views
+from django_pg_sse.middleware import StreamPositionMiddleware
 from django_pg_sse.models import StreamEvent
 from tests.test_templatetags import connect_url
 
@@ -716,6 +718,84 @@ class CloseStreamsTest(StreamTestCase):
             await hub.stop()
         self.assertTrue(queue.empty())
         self.assertEqual(hub.last_id, close.id)
+
+
+@override_settings(MIDDLEWARE=[*settings.MIDDLEWARE, "django_pg_sse.middleware.StreamPositionMiddleware"])
+class StreamPositionMiddlewareTest(StreamTestCase):
+    """The middleware reads the position before the view, so an event during the view replays."""
+
+    async def render(self, path: str, client: AsyncClient) -> str:
+        """The connect URL of the page at `path`."""
+        response = await client.get(path, headers={"accept": "text/html"})
+        return connect_url(response.content.decode())
+
+    async def page_stream(self, path: str) -> Stream:
+        client = AsyncClient()
+        return await self.open_url(await self.render(path, client), client=client)
+
+    @stops_the_hub
+    async def test_an_event_during_the_view_arrives(self):
+        stream = await self.page_stream("/page/")
+        self.assertIn("<p>during the view</p>", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_a_view_that_closes_its_users_streams_still_replays_from_its_render(self):
+        # A position read before the close would make the stream skip the replay.
+        user = await User.objects.acreate_user("ada")
+        client = AsyncClient()
+        await client.aforce_login(user)
+        url = await self.render("/closing-page/", client)
+        await sync_to_async(publish.broadcast)("public:news", "<p>after the render</p>")
+        stream = await self.open_url(url, client=client)
+        self.assertIn("<p>after the render</p>", await self.next_message(stream))
+
+    @stops_the_hub
+    async def test_an_async_view_gets_a_position(self):
+        # The tag cannot query in the event loop; the middleware read before the view.
+        stream = await self.page_stream("/apage/")
+        self.assertIn("<p>during the view</p>", await self.next_message(stream))
+
+
+class StreamPositionMiddlewareRequestsTest(SimpleTestCase):
+    """Which requests the middleware reads a position for; stream_position() stands in for the query."""
+
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.object(publish, "stream_position", return_value=42))
+        self.enterContext(mock.patch.object(publish, "astream_position", mock.AsyncMock(return_value=43)))
+        self.seen: list[int | None] = []
+
+    def view(self, request: HttpRequest) -> HttpResponse:  # noqa: ARG002
+        self.seen.append(publish.page_read.get())
+        return HttpResponse()
+
+    def position_for(self, accept: str) -> int | None:
+        """The position the view sees under the middleware."""
+        StreamPositionMiddleware(self.view)(RequestFactory().get("/", headers={"accept": accept} if accept else {}))
+        return self.seen[0]
+
+    def test_an_html_request_gets_the_position(self):
+        self.assertEqual(self.position_for("text/html,application/xhtml+xml,*/*;q=0.8"), 42)
+
+    def test_a_stream_connect_reads_nothing(self):
+        # htmx's connect accepts text/html too.
+        self.assertIsNone(self.position_for("text/html, text/event-stream"))
+
+    def test_other_requests_read_nothing(self):
+        for accept in ("application/json", "*/*", ""):
+            with self.subTest(accept=accept):
+                self.assertIsNone(self.position_for(accept))
+
+    def test_an_async_stack_reads_without_blocking(self):
+        async def view(request: HttpRequest) -> HttpResponse:
+            return self.view(request)
+
+        request = AsyncRequestFactory().get("/", headers={"accept": "text/html"})
+        asyncio.run(cast(Coroutine[Any, Any, HttpResponse], StreamPositionMiddleware(view)(request)))
+        self.assertEqual(self.seen, [43])
+
+    def test_the_position_ends_with_the_request(self):
+        self.position_for("text/html")
+        self.assertIsNone(publish.page_read.get())
 
 
 class RenderPositionTest(StreamTestCase):

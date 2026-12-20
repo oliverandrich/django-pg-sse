@@ -16,7 +16,7 @@ from django.utils.safestring import SafeString
 
 from django_pg_sse.messages import EventIds, Owner
 from django_pg_sse.notifications import notification_topic
-from django_pg_sse.publish import stream_position
+from django_pg_sse.publish import page_read, stream_position
 
 register = template.Library()
 
@@ -36,7 +36,8 @@ def sse_attrs(
     """The `hx-sse:connect` attribute for `topics`, and `hx-config` when needed.
 
     The URL carries the position the page rendered at, which a first connect replays from.
-    `since` passes one from stream_position(). Without an int, the tag reads it, except in an async context.
+    `since` passes one from stream_position(). Without it, the tag takes the one StreamPositionMiddleware read.
+    Without both, the tag reads it, except in an async context.
     A missing variable passes "", so a misspelled `since=` also makes the tag read it.
 
     `user` adds `user:<pk>` of a logged-in user, `notifications` its notification_topic().
@@ -80,6 +81,9 @@ def _position(since: object) -> int | None:
     # A missing template variable resolves to "", which would sign an empty position.
     if isinstance(since, int):
         return since
+    # StreamPositionMiddleware read it before the view's queries.
+    if (read := page_read.get()) is not None:
+        return read
     # An async view renders in the event loop, where a query would block it.
     with contextlib.suppress(RuntimeError):
         asyncio.get_running_loop()

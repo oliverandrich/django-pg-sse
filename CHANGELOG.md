@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### 🚀 Features
+- **`StreamPositionMiddleware` reads the render position before the view.**
+  An event that committed after the view's queries and before the render no longer goes missing.
 - **The new tag `{% sse_scripts %}` retries a stream's failed first connect, such as during a deploy.**
   Its `stream.js` retries after a network error or a 5xx, with htmx's reconnect options; a 4xx gets none.
   `notifications="system"` or `"page"` also loads `notifications.js`.

@@ -17,6 +17,7 @@ src/django_pg_sse/
 ├── notifications.py # notify(), anotify(), notification_topic(); JSON events named "notification" on notify:<pk>
 ├── hub.py           # one listener per event loop; fans events out to the loop's streams
 ├── views.py         # the SSE endpoint and its authorisation
+├── middleware.py    # StreamPositionMiddleware: the render position, read before the view
 ├── signals.py       # stream_opened, stream_closed, StreamInfo; asend() and close_connection()
 ├── permissions.py   # the default can_subscribe() policy
 ├── conf.py          # the PG_SSE setting and its defaults
@@ -103,6 +104,11 @@ src/django_pg_sse/
 - `sse_attrs` adds `since`, the render position signed by `EventIds.sign_position()` with a timestamp.
   A connect without a `Last-Event-ID` header replays from it, with the same close check as for `Last-Event-ID`.
   Its salt differs from the event ids', so neither passes for the other. It expires after `POSITION_MAX_AGE`.
+- `StreamPositionMiddleware` reads the position before the view for requests accepting `text/html`.
+  It skips a stream's connect, whose `Accept` names `text/event-stream`, and runs outside `ATOMIC_REQUESTS`.
+  It keeps the position in the ContextVar `publish.page_read` for the request.
+  `sse_attrs` takes `since` first, then that position, then reads the position itself.
+  `close_streams()` clears it: a position before the owner's close would make the stream skip its replay.
 - `views._with_keepalives()` wraps `_messages()` and sends a keepalive after `KEEPALIVE_SECONDS` without output.
   `_messages()` therefore has no keepalive logic of its own; it may wait on anything.
 - `stream_opened` and `stream_closed` come in pairs: `_messages()` sends closed once opened began.
