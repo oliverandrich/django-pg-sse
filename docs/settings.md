@@ -99,7 +99,7 @@ Seconds `abroadcast_present()` waits before it reads and sends a topic's list.
 Calls for the topic in that time join one send.
 A longer delay sends fewer lists in a wave of joins and shows each change later.
 The system check `pg_sse.E009` reports a value that is not a number of 0 or more.
-See [Presence](presence.md#showing-who-is-here).
+See [Presence](presence.md#how-the-list-is-sent).
 
 ## Other settings that apply
 

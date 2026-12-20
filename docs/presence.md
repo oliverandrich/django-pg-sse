@@ -59,7 +59,6 @@ PG_SSE = {
 
 `present(topic)` returns the readers of a topic as `Presence` objects, in the order they joined.
 Each reader carries the meta of its newest stream, such as a name changed since it joined.
-It skips expired rows and rows closed past the grace period, even before a sweep deletes them.
 `apresent(topic)` does the same in async code.
 
 `presence_changed` is sent when a reader joins or leaves a topic, or opens a stream with a new meta.
@@ -91,23 +90,11 @@ async def show_who_is_here(sender, topic, **kwargs):
 ```
 
 `abroadcast_present()` passes `present(topic)` to the render function and broadcasts the result.
-With a running hub, as in every receiver, it sends after [`PRESENCE_LIST_DELAY`](settings.md#presence_list_delay), 0.5 seconds by default, and returns at once.
-Further calls for the topic until then join that send; the last call's render function and options apply.
-A wave of joins therefore sends one list per worker, not one per join.
-The list is read after the delay, so once the changes stop the tabs show the current list.
-An older list can only go out last if its send takes longer than the delay.
-
-Outside a worker with a running hub, such as in a management command, `abroadcast_present()` sends at once.
-
 A page that renders `present(topic)` itself still receives a list sent before its first connect.
 The [render position](replay.md#from-the-render) replays it, and `latest` limits that to the newest list.
-
-The signal is sent in the ASGI worker that saw the change, once per change across all workers.
 Readers of the topic see presence through the same stream, so `CAN_SUBSCRIBE` also decides who sees it.
 
-Under an ASGI server, receivers run their sync code in asgiref's shared sync thread, not in the stream's.
-Tasks they start do the same, so `apresent()` or the ORM there holds no connection per open stream.
-The shared thread runs one call at a time, so a slow sync receiver delays the others in that worker.
+## Hidden tabs
 
 htmx's `hx-sse` closes the stream of a hidden tab by default, so its reader leaves after a few seconds.
 Browsers differ in when they report a page as hidden, such as a covered window or one on another desktop.
@@ -118,11 +105,28 @@ To keep a hidden tab present, turn the pause off on the stream element:
 <div {% sse_attrs "room:1" persistent=True %}></div>
 ```
 
+## How the list is sent
+
+With a running hub, as in every receiver, `abroadcast_present()` sends after [`PRESENCE_LIST_DELAY`](settings.md#presence_list_delay), 0.5 seconds by default, and returns at once.
+Further calls for the topic until then join that send; the last call's render function and options apply.
+A wave of joins therefore sends one list per worker, not one per join.
+The list is read after the delay, so once the changes stop the tabs show the current list.
+An older list can only go out last if its send takes longer than the delay.
+
+Outside a worker with a running hub, such as in a management command, `abroadcast_present()` sends at once.
+
+The signal is sent in the ASGI worker that saw the change, once per change across all workers.
+
+Under an ASGI server, receivers run their sync code in asgiref's shared sync thread, not in the stream's.
+Tasks they start do the same, so `apresent()` or the ORM there holds no connection per open stream.
+The shared thread runs one call at a time, so a slow sync receiver delays the others in that worker.
+
 ## Timing
 
 A reader joins when its first stream on the topic opens.
 A reader leaves 5 seconds after its last stream closes.
 A reconnect within these 5 seconds sends neither a leave nor a join.
+`present()` skips rows past these times, even before a sweep deletes them.
 
 Each worker refreshes the rows of its open streams every 15 seconds.
 A worker that is killed sends no close; its rows expire after 45 seconds without a refresh.

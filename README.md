@@ -19,12 +19,13 @@ Built for [htmx 4](https://four.htmx.org) and its `hx-sse` extension, but any SS
 ## Features
 
 - Events go out after the transaction commits; a rollback sends nothing. See [Sending events](https://django-pg-sse.readthedocs.io/en/latest/sending.html).
+- `immediate=True` sends an event at once, such as an error or a progress report. See [Sending now](https://django-pg-sse.readthedocs.io/en/latest/sending-now.html).
 - Every event is stored, so a reconnecting browser receives what it missed. See [Replay](https://django-pg-sse.readthedocs.io/en/latest/replay.html).
 - A policy per topic decides who may read it, and `close_streams()` revokes access. See [Who may read a topic](https://django-pg-sse.readthedocs.io/en/latest/access.html).
 - `notify()` shows browser notifications through the stream. See [Browser notifications](https://django-pg-sse.readthedocs.io/en/latest/notifications.html).
 - The optional presence app tracks who has a topic open. See [Presence](https://django-pg-sse.readthedocs.io/en/latest/presence.html).
 - The signals `stream_opened` and `stream_closed` report each stream. See [Signals](https://django-pg-sse.readthedocs.io/en/latest/signals.html).
-- Each ASGI worker holds a fixed number of connections, however many streams are open. See [Deployment](https://django-pg-sse.readthedocs.io/en/latest/deployment.html).
+- The hub in each ASGI worker holds a fixed number of database connections, however many streams are open. See [Deployment](https://django-pg-sse.readthedocs.io/en/latest/deployment.html).
 
 ## Quickstart
 

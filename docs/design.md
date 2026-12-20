@@ -32,7 +32,7 @@ django-pg-sse supports PostgreSQL only and ASGI only. In return it needs no othe
 | | django-pg-sse | django-eventstream |
 |---|---|---|
 | Delivery across processes | PostgreSQL `LISTEN`/`NOTIFY` | Redis pub/sub or a GRIP proxy such as Pushpin; otherwise the sending process only |
-| Sending | After the transaction commits; a rollback sends nothing | At once, without `on_commit` |
+| Sending | After the transaction commits; a rollback sends nothing. `immediate=True` sends at once | At once, without `on_commit` |
 | Storage | Every event | Optional, per channel |
 | Event ids | One sequence, in commit order across all topics | One counter per channel |
 | `Last-Event-ID` | Signed for the user, the session and the topics | Chosen by the client |
