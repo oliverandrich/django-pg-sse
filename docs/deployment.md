@@ -29,7 +29,7 @@ Streams need an ASGI server.
 Under a WSGI server, the stream view raises `ImproperlyConfigured` and starts no hub.
 The browser gets a 500. With `DEBUG`, Django's error page shows the message; otherwise the logger `django.request` gets it.
 
-Pick one of them.
+Choose an ASGI server. The examples below cover granian, uvicorn and daphne.
 
 granian:
 
@@ -247,6 +247,23 @@ nginx 1.25.1 and later need `http2 on;` in the `server` block.
 | The hub does not listen for 60 seconds | A new stream ends, and the browser reconnects, perhaps to another worker. |
 | The database comes back with lower ids | The hub follows the table on its next reconnect; a browser's newer id resumes nothing. |
 | A stream's client falls 1000 events behind | The stream ends, and the reconnect replays the dropped events. |
+| The first connect gets no stream | The element stays unchanged. `sse_scripts` retries after a network error or a 5xx. |
+
+### The first connect
+
+htmx swaps an answer to the first connect that is no stream into the element, and never retries it.
+Such answers include a refused topic, a login page, a proxy's 502 page and Django's debug page under `runserver`.
+`sse_attrs` therefore renders `hx-status:2xx`, `hx-status:4xx` and `hx-status:5xx` with `swap:none`.
+htmx reads them only for answers that are no stream, so the stream's messages still swap.
+
+With `htmx.config.implicitInheritance = true`, elements inside inherit these attributes.
+Their successful answers then no longer swap, so keep htmx elements out of the stream element.
+
+`sse_scripts` loads `django_pg_sse/stream.js`. It finds the stream elements by `data-pg-sse`.
+It retries a first connect that failed with a network error or a 5xx, such as during a deploy.
+The retries use the reconnect options of `htmx.config.sse` and of the element's `hx-config` JSON.
+A 4xx or a page that is no stream gets no retry, since a refused topic or a login page lasts.
+htmx reconnects a stream that was open on its own.
 
 ## Pruning
 

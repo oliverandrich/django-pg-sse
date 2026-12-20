@@ -22,7 +22,8 @@ A reconnect sends `Last-Event-ID`, which takes precedence over `since`.
 The tag reads the position when it renders.
 A query that runs before the tag can miss an event that commits between the two.
 A query after the tag can show an event that the replay then sends again.
-`StreamPositionMiddleware` reads the position before the view, so no event is missed:
+`StreamPositionMiddleware` reads the position before the view.
+This closes the gap between the view's queries and the render:
 
 ```python
 MIDDLEWARE = [
