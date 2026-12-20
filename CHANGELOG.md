@@ -30,6 +30,7 @@
 - **The guides show the use first and move limits and internals to the end or the reference.**
   `sending.md` gains "Sync and async views" and "Reserved names".
   `replay.md` collects the cases without replay under "When a replay is skipped".
+- **The deployment guide quotes the load test of the new demo chat,** with rooms, direct messages and presence.
 
 ## 0.8.0 (2026-12-19)
 
