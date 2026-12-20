@@ -86,18 +86,18 @@ Django runs each request's sync code in its own thread, and a stream keeps that 
 ### Load test
 
 The [demo chat](https://github.com/oliverandrich/django-pg-sse-demo#load-test) ships a load test script.
-Each client joins with a name, so presence tracks it, and opens one stream.
+Its clients log in as three users and share their sessions, like browser tabs.
+Each client opens one stream, and presence tracks the three users.
 A sender then posts 10 messages per second, and every client measures each message's delay.
-These runs used one granian worker with `--backpressure 8192`, on one MacBook with a local PostgreSQL:
+These runs used one fresh granian worker with `--backpressure 8192`, on one MacBook with a local PostgreSQL:
 
 | Streams | Connected after | Lost | Delay p50 / p99 | Worker RSS |
 |---|---|---|---|---|
-| 1000 | 10.5 s | 0 | 31 / 63 ms | 231 MB |
-| 2000 | 21.3 s | 0 | 48 / 109 ms | 375 MB |
+| 1000 | 10.4 s | 0 | 26 / 65 ms | 320 MB |
+| 2000 | 20.6 s | 0 | 43 / 138 ms | 461 MB |
 
 The clients arrived at 100 per second, so both runs connected as fast as they arrived.
 These runs include the check of each `NOTIFY` against the table.
-Release 0.4.0 measured the same within the spread between runs, in the same session.
 Every client reads the same topic, so the test does not measure workers without readers of a topic.
 
 The demo's presence receiver sends at most one online list per second, and the list has a fixed size.
