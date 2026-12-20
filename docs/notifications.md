@@ -104,7 +104,8 @@ It also reaches users who never grant permission.
 
 ## One notification per browser
 
-Each notification is shown once per browser profile and site, whatever the number of open tabs.
+With IndexedDB and Web Locks, each notification is shown once per browser profile and site.
+That holds whatever the number of open tabs. Without them, two tabs can both show one notification.
 Shown means rendered as a toast or as a system notification. Dismissing does not matter.
 
 In page mode, the tab with focus shows it at once.
