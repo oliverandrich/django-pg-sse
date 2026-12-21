@@ -126,10 +126,10 @@ DJANGO_SETTINGS_MODULE = "tests.settings"
 pythonpath = [".", "src"]
 testpaths = ["tests"]
 timeout = 60
-# Browser tests need Chromium from `playwright install`; `mise run test-browser` runs them.
+# Browser tests need Chromium, Firefox and WebKit from `playwright install`; `mise run test-browser` runs them.
 addopts = ["-m", "not browser and not server"]
 markers = [
-    "browser: runs notifications.js in Chromium through Playwright",
+    "browser: runs notifications.js and stream.js through Playwright",
     "server: runs the stream through granian, uvicorn and daphne",
 ]
 

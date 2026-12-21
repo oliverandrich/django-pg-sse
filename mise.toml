@@ -40,7 +40,7 @@ env = { PYTHONDEVMODE = "1" }
 run = "uv run pytest --cov --cov-report=term"
 
 [tasks."test-browser"]
-description = "Run the browser tests of notifications.js in Chromium"
+description = "Run the browser tests of notifications.js and stream.js through Playwright"
 # The default addopts deselect them; a later -m overrides it.
 run = "uv run pytest -m browser"
 

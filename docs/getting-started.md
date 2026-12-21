@@ -83,6 +83,7 @@ The tag keeps htmx from swapping such an answer into the element.
 `sse_scripts` loads `django_pg_sse/stream.js`, deferred.
 htmx retries a stream that was open, but not a first connect that failed, such as during a deploy.
 `stream.js` retries that connect after a network error or a 5xx.
+It also closes open streams when the page unloads, so Firefox and Safari log no `htmx:sse:error`.
 `notifications="system"` or `"page"` also loads `notifications.js`; see [Browser notifications](notifications.md).
 
 ### Without the tags

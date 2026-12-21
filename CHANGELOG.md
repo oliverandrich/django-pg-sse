@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Bug Fixes
+- **Leaving a page with an open stream no longer logs `htmx:sse:error` in Firefox and Safari.**
+  The browsers cancel the stream's fetch when a navigation starts, and hx-sse logged that as an error.
+  `stream.js`, loaded by `{% sse_scripts %}`, now aborts the stream on `beforeunload`.
+  A page that stays, such as after a download link, reconnects after 3 seconds and replays missed events.
+
 ## 0.9.0 (2026-12-20)
 
 ### 🚀 Features

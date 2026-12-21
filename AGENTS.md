@@ -25,7 +25,8 @@ src/django_pg_sse/
 ├── models.py        # StreamEvent, the stored events
 ├── templatetags/pg_sse.py  # sse_attrs and sse_notifications_script
 ├── static/django_pg_sse/notifications.js  # system and page mode; tests/test_browser.py runs it in Chromium
-├── static/django_pg_sse/stream.js  # retries a failed first connect; tests/test_browser.py runs it in Chromium
+├── static/django_pg_sse/stream.js  # retries a failed first connect; aborts open streams on beforeunload
+│                                    # tests/test_browser.py and tests/test_browser_unload.py run it
 ├── management/commands/prune_stream_events.py
 └── presence/        # optional app django_pg_sse.presence, label django_pg_sse_presence
     ├── __init__.py  # Presence, presence_changed, user_identity; present() and apresent() lazily
@@ -146,6 +147,14 @@ src/django_pg_sse/
   `stream.js` retries elements with `data-pg-sse` after a network error or a 5xx, without an open stream.
   It retries a 4xx never, since a refused topic or a login page lasts.
   It skips a retry while a connect is in flight: the extension would open a second stream.
+- Firefox and WebKit cancel an open stream's fetch when a navigation starts, before `pagehide`.
+  hx-sse logs that as `htmx:sse:error`, so `stream.js` aborts a stream it reads on `beforeunload`.
+  It skips a stream whose reconnect is pending: hx-sse ends a stream whose reconnect fetch was aborted.
+  It sets `reconnectDelay` to 3 s first, so no reconnect fails during unload.
+  `htmx:sse:before:connection` follows the delay's computation and restores it for later attempts.
+  A page that stays reconnects with `Last-Event-ID`.
+  This reads `reader`, `config` and `abortController` of hx-sse 4.0.2's connection object.
+  Since Firefox 104 a `beforeunload` listener no longer keeps a page out of the bfcache.
 - `notifications.js` checks and records a shown id under the Web Lock `pg-sse:notifications`.
   `settled()` in `tests/test_browser.py` requests the same lock to wait for those decisions.
   Web Locks need a secure context, so the browser tests serve `https://pg-sse.test`.
@@ -187,6 +196,8 @@ defaults to the local Unix socket. Hub tests run in the test's own event loop: d
 `stops_the_hub`, because Django's test cases run no `asyncTearDown`. `Hub.stop()` also stops the
 presence tracker.
 Browser tests carry the marker `browser`; pytest deselects them, `mise run test-browser` runs them.
+`tests/test_browser_unload.py` runs in Chromium, Firefox and WebKit against a local server.
+`Page.route()` answers with a complete body, so only a real server holds a stream open.
 Server tests carry the marker `server`; `mise run test-server` installs the dependency group `server` and runs them.
 `tests/test_servers.py` starts granian, uvicorn and daphne on `tests/asgi.py` and the test database.
 `tests/asgi.py` shortens `KEEPALIVE_SECONDS` and logs `stream_closed` to a file through environment variables.

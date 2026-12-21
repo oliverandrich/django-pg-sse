@@ -251,9 +251,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      # --with-deps installs the system libraries Chromium needs on the runner.
-      - name: Install Chromium
-        run: uv run --locked playwright install --with-deps chromium
+      # --with-deps installs the system libraries the browsers need on the runner.
+      - name: Install Chromium, Firefox and WebKit
+        run: uv run --locked playwright install --with-deps chromium firefox webkit
 
       - name: Run the browser tests
         run: mise run test-browser

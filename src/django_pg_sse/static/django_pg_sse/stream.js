@@ -45,6 +45,35 @@
     return Math.max(0, base + (Math.random() * 2 - 1) * jitter);
   };
 
+  // Firefox and WebKit cancel an open stream's fetch when a navigation starts, before pagehide.
+  // The extension reports that as htmx:sse:error and logs it; an aborted stream it ends silently.
+  // The longer delay keeps its reconnect from failing during unload.
+  // A page that stays, such as after a download link, reconnects with Last-Event-ID.
+  // This relies on the extension's connection object of htmx 4.0.2: reader, config, abortController.
+  const UNLOAD_RECONNECT_DELAY = 3000;
+  const saved = new WeakMap();
+
+  window.addEventListener("beforeunload", () => {
+    for (const element of document.querySelectorAll("[data-pg-sse]")) {
+      const connection = element._htmx?.sse;
+      // Without a reader the extension waits or fetches; aborting that fetch ends the stream for good.
+      if (!connection?.reader || !connection.abortController || saved.has(connection)) continue;
+      const { reconnectDelay, reconnectJitter } = connection.config;
+      saved.set(connection, { reconnectDelay, reconnectJitter });
+      Object.assign(connection.config, { reconnectDelay: UNLOAD_RECONNECT_DELAY, reconnectJitter: 0 });
+      connection.abortController.abort();
+    }
+  });
+
+  // The extension computes the delay before this event, so only one reconnect waits longer.
+  document.addEventListener("htmx:sse:before:connection", (event) => {
+    const connection = event.detail?.connection;
+    const original = saved.get(connection);
+    if (!original) return;
+    Object.assign(connection.config, original);
+    saved.delete(connection);
+  });
+
   document.addEventListener("htmx:finally:request", (event) => {
     const ctx = event.detail?.ctx;
     const element = ctx?.sourceElement;
