@@ -100,7 +100,6 @@ def sse_scripts(notifications: str = "") -> SafeString:
 
     `stream.js` retries a stream's first connect after a network error or a 5xx answer,
     such as a proxy's 502 during a deploy. htmx 4 reconnects only a stream that was open.
-    It aborts open streams on `beforeunload`, so Firefox and Safari log no `htmx:sse:error`.
     It acts on elements with `data-pg-sse`, which sse_attrs renders.
 
     `notifications` adds `notifications.js` in its mode, "system" or "page";
