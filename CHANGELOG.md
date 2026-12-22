@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 (2026-12-22)
 
 ### 🐛 Bug Fixes
 - **Leaving a page with an open stream no longer logs `htmx:sse:error` in Firefox and Safari.**
