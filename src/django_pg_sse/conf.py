@@ -33,11 +33,13 @@ DEFAULTS: dict[str, Any] = {
 
 def get(name: str) -> Any:
     """The value of `name` in PG_SSE, or its default."""
+
     return {**DEFAULTS, **getattr(settings, "PG_SSE", {})}[name]
 
 
 def defined(alias: Any) -> bool:
     """Whether `alias` names an alias in DATABASES."""
+
     # A dict in place of the alias name would make `in connections` raise TypeError.
     return isinstance(alias, str) and alias in connections
 
@@ -47,9 +49,11 @@ def aliases() -> set[str]:
 
     The system checks E005 and E008 report a setting that names an undefined alias.
     """
+
     return {alias for alias in (DEFAULT_DB_ALIAS, get("DATABASE"), get("IMMEDIATE_DATABASE")) if defined(alias)}
 
 
 def can_subscribe() -> Callable[[HttpRequest, str], bool]:
     """The policy function that PG_SSE["CAN_SUBSCRIBE"] names."""
+
     return import_string(get("CAN_SUBSCRIBE"))

@@ -49,8 +49,10 @@ def sse_attrs(
     An answer to the first connect that is no stream leaves the element unchanged.
     sse_scripts loads stream.js, which retries a first connect that failed for a while.
     """
+
     # A missing template variable renders as "", a topic the view would refuse.
     names = [topic for topic in topics if topic]
+
     # A RequestContext has the request as an attribute, also without the request context processor.
     request = getattr(context, "request", None) or context.get("request")
     viewer = getattr(request, "user", None)
@@ -59,11 +61,14 @@ def sse_attrs(
             names.append(f"user:{viewer.pk}")
         if notifications:
             names.append(notification_topic(viewer))
+
     if not names:
         return SafeString("")
+
     query = [("topic", name) for name in names]
     if request is not None and (position := _position(since)) is not None:
         query.append(("since", EventIds(Owner.of_request(request), names).sign_position(position)))
+
     url = f"{reverse('pg_sse:stream')}?{urlencode(query)}"
     # htmx swaps any answer to the first connect that is no stream into the element,
     # such as a proxy's error page or a login page. data-pg-sse marks the element for stream.js.
@@ -71,9 +76,11 @@ def sse_attrs(
         'hx-sse:connect="{}" data-pg-sse hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-status:5xx="swap:none"',
         url,
     )
+
     sse = {**(config or {}), **({"pauseOnBackground": False} if persistent else {})}
     if sse:
         attrs += format_html(' hx-config="{}"', json.dumps({"sse": sse}))
+
     return attrs
 
 
@@ -81,13 +88,16 @@ def _position(since: object) -> int | None:
     # A missing template variable resolves to "", which would sign an empty position.
     if isinstance(since, int):
         return since
+
     # StreamPositionMiddleware read it before the view's queries.
     if (read := page_read.get()) is not None:
         return read
+
     # An async view renders in the event loop, where a query would block it.
     with contextlib.suppress(RuntimeError):
         asyncio.get_running_loop()
         return None
+
     # A broken transaction refuses every query; the page must still render, with a live stream.
     if connection.needs_rollback:
         return None
@@ -106,6 +116,7 @@ def sse_scripts(notifications: str = "") -> SafeString:
     see sse_notifications_script() for what each mode does.
     Raises ValueError for another mode.
     """
+
     html = _script("stream.js")
     if notifications:
         html += _notifications_script(notifications)
@@ -127,17 +138,20 @@ def sse_notifications_script(mode: str = "system") -> SafeString:
     registered service worker, if the page has one.
     Raises ValueError for another mode.
     """
+
     warnings.warn(
         "sse_notifications_script is deprecated; use {% sse_scripts notifications=... %}. 0.10.0 removes it.",
         DeprecationWarning,
         stacklevel=2,
     )
+
     return _notifications_script(mode)
 
 
 def _notifications_script(mode: str) -> SafeString:
     if mode not in MODES:
         raise ValueError(f"The notifications mode is one of {MODES}, not {mode!r}.")
+
     # System mode is the script's default, so its tag carries no data-mode.
     return _script("notifications.js", mode if mode != "system" else None)
 

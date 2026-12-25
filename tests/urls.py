@@ -9,6 +9,7 @@ from django_pg_sse import publish
 
 def fail(request: HttpRequest) -> HttpResponse:  # noqa: ARG001
     """A view that reports a failure and rolls back, as under ATOMIC_REQUESTS."""
+
     transaction.set_rollback(True)
     publish.broadcast("public:news", "<p>failed</p>", immediate=True)
     publish.broadcast("public:news", "<p>dropped</p>")
@@ -36,6 +37,7 @@ async def apage(request: HttpRequest) -> HttpResponse:
 
 def closing_page(request: HttpRequest) -> HttpResponse:
     """A page that closes its user's other streams, as after a password change, then renders."""
+
     assert isinstance(request.user, AbstractBaseUser)
     publish.close_streams(user=request.user)
     return render_page(request)

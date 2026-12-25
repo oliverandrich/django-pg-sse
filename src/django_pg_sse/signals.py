@@ -45,8 +45,10 @@ async def asend(signal: Signal, sender: Any, **named: Any) -> None:
 
     asend_robust() logs a failing receiver to django.dispatch, so the caller goes on.
     """
+
     if not signal.has_listeners(sender):
         return
+
     # Cancelling the caller cancels the awaited task as well.
     await asyncio.get_running_loop().create_task(_send(signal, sender, named), context=outside_request_thread())
 
@@ -59,6 +61,7 @@ async def _send(signal: Signal, sender: Any, named: dict[str, Any]) -> None:
 
 def outside_request_thread() -> contextvars.Context:
     """A copy of the current context in which sync_to_async() leaves the request's thread."""
+
     context = contextvars.copy_context()
     # The ASGI handler's ThreadSensitiveContext binds sync code to the request's thread.
     context.run(SyncToAsync.thread_sensitive_context.set, None)  # ty: ignore[invalid-argument-type]
@@ -71,6 +74,7 @@ def close_connection() -> None:
     Run it in that thread through sync_to_async. With Django's pool, closing returns a connection
     to the pool; without one, it disconnects. A connection in an atomic block stays open.
     """
+
     for alias in conf.aliases():
         # connections[alias] is the calling thread's connection, not the event loop's.
         database = connections[alias]

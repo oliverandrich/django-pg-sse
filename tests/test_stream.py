@@ -80,16 +80,19 @@ class WSGIServerTest(SimpleTestCase):
             self.assertRaisesMessage(ImproperlyConfigured, "ASGI server"),
         ):
             Client().get("/events/?topic=public:news")
+
         get_hub.assert_not_called()
 
 
 def signed(event_id: int, *topics: str) -> str:
     """The id an anonymous stream for `topics` sends for `event_id`."""
+
     return messages.EventIds(messages.Owner(()), list(topics)).sign(event_id)
 
 
 def terminate_listener() -> None:
     """Ends every hub's LISTEN session on the test database, as a database restart would."""
+
     # current_database(): other projects on the same server keep their listeners.
     query = (
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE %s AND datname = current_database()"
@@ -141,6 +144,7 @@ class StreamTestCase(TransactionTestCase):
         self, *topics: str, client: AsyncClient | None = None, headers: dict[str, str] | None = None
     ) -> Stream:
         """A stream whose subscription is in place, after its opening comment."""
+
         query = "&".join(f"topic={topic}" for topic in topics)
         return await self.open_url(f"/events/?{query}", client=client, headers=headers)
 
@@ -148,6 +152,7 @@ class StreamTestCase(TransactionTestCase):
         self, url: str, client: AsyncClient | None = None, headers: dict[str, str] | None = None
     ) -> Stream:
         """The stream at `url`, after its opening comment."""
+
         response = await (client or AsyncClient()).get(url, headers=headers or {})
         self.assertEqual(response["Content-Type"], "text/event-stream")
         stream = content_of(response)
@@ -156,6 +161,7 @@ class StreamTestCase(TransactionTestCase):
 
     async def next_message(self, stream: Stream, timeout: float = 5) -> str:
         """The next message, skipping comments such as keepalives and the stream's position."""
+
         while True:
             chunk = (await asyncio.wait_for(anext(stream), timeout)).decode()
             if not chunk.startswith(":") and not POSITION.fullmatch(chunk):
@@ -190,6 +196,7 @@ class StreamTest(StreamTestCase):
             response = await AsyncClient().get("/events/?topic=public:news")
             close_connection.assert_not_called()
             await asyncio.wait_for(anext(content_of(response)), 5)
+
         # The view closes the request thread's connection before the stream starts.
         close_connection.assert_called_with()
 
@@ -233,6 +240,7 @@ class StreamTest(StreamTestCase):
         hub = hub_module.Hub()
         await hub.streams.fetch(sql.SQL("SELECT 1"), [])
         await hub.stop()
+
         with self.assertRaises(RuntimeError):
             await hub.streams.fetch(sql.SQL("SELECT 1"), [])
         self.assertIsNone(hub.streams.pool)
@@ -248,6 +256,7 @@ class StreamTest(StreamTestCase):
 
         hub.on_stop.append(callback)
         await hub.stop()
+
         self.assertEqual(pool_open, [True])
 
     async def test_a_failing_callback_still_closes_the_connections(self):
@@ -258,19 +267,23 @@ class StreamTest(StreamTestCase):
             raise RuntimeError
 
         hub.on_stop.append(fail)
+
         with self.assertRaises(RuntimeError):
             await hub.stop()
+
         self.assertTrue(hub.streams.closed)
         self.assertIsNone(hub.streams.pool)
 
     async def test_get_hub_can_look_without_starting_one(self):
         # A stream that closes after its hub stopped must not start another.
         self.assertIsNone(hub_module.get_hub(create=False))
+
         hub = hub_module.get_hub()
         try:
             self.assertIs(hub_module.get_hub(create=False), hub)
         finally:
             await hub.stop()
+
         self.assertIsNone(hub_module.get_hub(create=False))
 
     async def test_a_closed_connection_reconnects(self):
@@ -300,6 +313,7 @@ class StreamTest(StreamTestCase):
         hub = hub_module.get_hub()
         assert hub.last_id is not None and hub.last_id < seen.id
         stream = await self.open_stream("public:news", headers={"Last-Event-ID": signed(seen.id, "public:news")})
+
         self.assertIn("missed", await self.next_message(stream))
 
     async def test_catch_up_follows_a_table_that_restarted_its_ids(self):
@@ -311,6 +325,7 @@ class StreamTest(StreamTestCase):
             await hub._catch_up()
         finally:
             await hub.stop()
+
         self.assertEqual(hub.last_id, event.id)
 
     @stops_the_hub
@@ -327,6 +342,7 @@ class StreamTest(StreamTestCase):
         # nginx buffers proxied responses unless the response opts out.
         response = await AsyncClient().get("/events/?topic=public:news")
         self.assertEqual(response["X-Accel-Buffering"], "no")
+
         assert isinstance(response, StreamingHttpResponse)
         content = response.streaming_content
         assert isinstance(content, AsyncGenerator)
@@ -396,6 +412,7 @@ class StreamTest(StreamTestCase):
         message = await self.next_message(stream)
         event = await StreamEvent.objects.aget()
         expected = f'id: {signed(event.id, "public:news")}\nevent: presence\ndata: {{"online":12}}\n\n'
+
         self.assertEqual(message, expected)
 
     @stops_the_hub
@@ -422,9 +439,11 @@ class StreamTest(StreamTestCase):
         await StreamEvent.objects.acreate(topic="public:other", data="other topic", latest="online")
         new_list = await StreamEvent.objects.acreate(topic="public:news", data="new list", latest="online")
         count = await StreamEvent.objects.acreate(topic="public:news", data="count", latest="count")
+
         stream = await self.open_stream("public:news", headers={"Last-Event-ID": signed(seen.id, "public:news")})
         replayed = [await self.next_message(stream) for _ in range(3)]
         expected = [(message.id, "message"), (new_list.id, "new list"), (count.id, "count")]
+
         self.assertEqual(replayed, [f"id: {signed(i, 'public:news')}\ndata: {d}\n\n" for i, d in expected])
 
     @stops_the_hub
@@ -445,6 +464,7 @@ class StreamTest(StreamTestCase):
         await StreamEvent.objects.acreate(topic="public:news", data="new list", latest="online", expires=past)
         await StreamEvent.objects.acreate(topic="public:news", data="after")
         stream = await self.open_stream("public:news", headers={"Last-Event-ID": signed(seen.id, "public:news")})
+
         self.assertIn("data: after", await self.next_message(stream))
 
     @stops_the_hub
@@ -470,8 +490,10 @@ class StreamTest(StreamTestCase):
         await sync_to_async(publish.broadcast)("public:news", "<p>seen</p>")
         received = await self.next_message(stream)
         last_event_id = received.split("\n", 1)[0].removeprefix("id: ")
+
         await StreamEvent.objects.acreate(topic="public:news", data="missed")
         resumed = await self.open_stream("public:news", headers={"Last-Event-ID": last_event_id})
+
         self.assertIn("missed", await self.next_message(resumed))
 
     @stops_the_hub
@@ -481,6 +503,7 @@ class StreamTest(StreamTestCase):
         position = (await asyncio.wait_for(anext(stream), 5)).decode()
         # htmx 4 parsers before 4.0.2 drop a message without a data line, and its id with it.
         self.assertRegex(position, POSITION)
+
         await StreamEvent.objects.acreate(topic="public:news", data="missed")
         headers = {"Last-Event-ID": position.split("\n", 1)[0].removeprefix("id: ")}
         resumed = await self.open_stream("public:news", headers=headers)
@@ -500,6 +523,7 @@ class StreamTest(StreamTestCase):
         first = await StreamEvent.objects.acreate(topic="public:news", data="one")
         await StreamEvent.objects.acreate(topic="public:news", data="two")
         await StreamEvent.objects.acreate(topic="public:news", data="three")
+
         with mock.patch.object(hub_module, "REPLAY_BATCH", 1):
             headers = {"Last-Event-ID": signed(first.id, "public:news")}
             stream = await self.open_stream("public:news", headers=headers)
@@ -516,6 +540,7 @@ class StreamTest(StreamTestCase):
         assert isinstance(response, StreamingHttpResponse)
         content: Any = response.streaming_content
         await content.aclose()
+
         self.assertEqual(hub_module.get_hub().queues, {})
 
     @stops_the_hub
@@ -535,6 +560,7 @@ class StreamTest(StreamTestCase):
             await StreamEvent.objects.acreate(topic="public:news", data="old list", latest="online")
             await StreamEvent.objects.acreate(topic="public:news", data="new list", latest="online")
             self.assertIn("new list", await self.next_message(stream, timeout=10))
+
         await sync_to_async(publish.broadcast)("public:news", "after")
         self.assertIn("after", await self.next_message(stream))
 
@@ -566,8 +592,10 @@ class CloseStreamsTest(StreamTestCase):
         first, second = await self.logged_in_client(user), await self.logged_in_client(user)
         first_stream = await self.open_stream(f"user:{user.pk}", client=first)
         second_stream = await self.open_stream(f"user:{user.pk}", client=second)
+
         await first.alogout()
         await self.assert_closed(first_stream)
+
         await sync_to_async(publish.broadcast)(f"user:{user.pk}", "<p>still here</p>")
         self.assertIn("still here", await self.next_message(second_stream))
 
@@ -585,6 +613,7 @@ class CloseStreamsTest(StreamTestCase):
         headers = {"Last-Event-ID": signed(seen.id, "public:news")}
         stream = await self.open_stream("public:news", client=client, headers=headers)
         await sync_to_async(publish.broadcast)("public:news", "<p>live</p>")
+
         self.assertIn("<p>live</p>", await self.next_message(stream))
 
     @stops_the_hub
@@ -599,6 +628,7 @@ class CloseStreamsTest(StreamTestCase):
         headers = {"Last-Event-ID": await self.signed_for(client, user, seen.id, topic)}
         stream = await self.open_stream(topic, client=client, headers=headers)
         await sync_to_async(publish.broadcast)(topic, "<p>live</p>")
+
         self.assertIn("<p>live</p>", await self.next_message(stream))
 
     @stops_the_hub
@@ -609,6 +639,7 @@ class CloseStreamsTest(StreamTestCase):
         await StreamEvent.objects.acreate(topic="public:news", data="missed")
         headers = {"Last-Event-ID": await self.signed_for(client, user, seen.id, "public:news")}
         stream = await self.open_stream("public:news", client=client, headers=headers)
+
         self.assertIn("missed", await self.next_message(stream))
 
     @stops_the_hub
@@ -617,6 +648,7 @@ class CloseStreamsTest(StreamTestCase):
         streams = [
             await self.open_stream(f"user:{user.pk}", client=await self.logged_in_client(user)) for _ in range(2)
         ]
+
         await sync_to_async(publish.close_streams)(user=user)
         for stream in streams:
             await self.assert_closed(stream)
@@ -633,6 +665,7 @@ class CloseStreamsTest(StreamTestCase):
 
         await sync_to_async(close_then_roll_back)()
         await sync_to_async(publish.broadcast)(f"user:{user.pk}", "<p>open</p>")
+
         self.assertIn("open", await self.next_message(stream))
 
     @stops_the_hub
@@ -651,6 +684,7 @@ class CloseStreamsTest(StreamTestCase):
         client = await self.logged_in_client(user)
         stream = content_of(await client.get(f"/events/?topic=user:{user.pk}"))
         await sync_to_async(publish.close_streams)(user=user)
+
         self.assertEqual(await asyncio.wait_for(anext(stream), 5), messages.CONNECTED.encode())
         await self.assert_closed(stream)
 
@@ -659,6 +693,7 @@ class CloseStreamsTest(StreamTestCase):
         owner = messages.Owner.of(user="7", session=None)
         with mock.patch.object(hub_module, "QUEUE_SIZE", 2):
             queue = hub.subscribe(["public:news"], owner)
+
         try:
             (close_topic,) = owner.close_topics
             hub._deliver(messages.Message(1, close_topic, "", ""))
@@ -677,6 +712,7 @@ class CloseStreamsTest(StreamTestCase):
         hub = hub_module.get_hub()
         await sync_to_async(notify)(messages.notify_payload((hub.last_id or 0) + 1, close_topic))
         await sync_to_async(publish.broadcast)(f"user:{user.pk}", "<p>still here</p>")
+
         self.assertIn("still here", await self.next_message(stream))
 
     @stops_the_hub
@@ -690,18 +726,22 @@ class CloseStreamsTest(StreamTestCase):
     async def test_a_notify_with_an_unknown_id_skips_no_check_for_missed_closes(self):
         user = await User.objects.acreate_user("ada")
         client = await self.logged_in_client(user)
+
         # Kept: the garbage collector would close a dropped stream at a random moment.
         _news = await self.open_stream("public:news")
         hub = hub_module.get_hub()
         await sync_to_async(notify)(messages.notify_payload(FORGED_ID, "public:other"))
         await sync_to_async(publish.broadcast)("public:other", "<p>unread</p>")
         unread = await StreamEvent.objects.alatest("id")
+
         # NOTIFYs arrive in order, so both have reached the hub once last_id counts the real one.
         async with asyncio.timeout(5):
             while (hub.last_id or 0) < unread.id:
                 await asyncio.sleep(0.01)
+
         stream = content_of(await client.get(f"/events/?topic=user:{user.pk}"))
         await sync_to_async(publish.close_streams)(user=user)
+
         self.assertEqual(await asyncio.wait_for(anext(stream), 5), messages.CONNECTED.encode())
         await self.assert_closed(stream)
 
@@ -716,6 +756,7 @@ class CloseStreamsTest(StreamTestCase):
             await hub._receive([messages.notify_payload(close.id, close.topic)])
         finally:
             await hub.stop()
+
         self.assertTrue(queue.empty())
         self.assertEqual(hub.last_id, close.id)
 
@@ -726,6 +767,7 @@ class StreamPositionMiddlewareTest(StreamTestCase):
 
     async def render(self, path: str, client: AsyncClient) -> str:
         """The connect URL of the page at `path`."""
+
         response = await client.get(path, headers={"accept": "text/html"})
         return connect_url(response.content.decode())
 
@@ -747,6 +789,7 @@ class StreamPositionMiddlewareTest(StreamTestCase):
         url = await self.render("/closing-page/", client)
         await sync_to_async(publish.broadcast)("public:news", "<p>after the render</p>")
         stream = await self.open_url(url, client=client)
+
         self.assertIn("<p>after the render</p>", await self.next_message(stream))
 
     @stops_the_hub
@@ -770,6 +813,7 @@ class StreamPositionMiddlewareRequestsTest(SimpleTestCase):
 
     def position_for(self, accept: str) -> int | None:
         """The position the view sees under the middleware."""
+
         StreamPositionMiddleware(self.view)(RequestFactory().get("/", headers={"accept": accept} if accept else {}))
         return self.seen[0]
 
@@ -791,6 +835,7 @@ class StreamPositionMiddlewareRequestsTest(SimpleTestCase):
 
         request = AsyncRequestFactory().get("/", headers={"accept": "text/html"})
         asyncio.run(cast(Coroutine[Any, Any, HttpResponse], StreamPositionMiddleware(view)(request)))
+
         self.assertEqual(self.seen, [43])
 
     def test_the_position_ends_with_the_request(self):
@@ -803,16 +848,19 @@ class RenderPositionTest(StreamTestCase):
 
     async def page_url(self, *topics: str, client: AsyncClient | None = None, user: Any = None, **tag: Any) -> str:
         """The stream URL `sse_attrs` renders for `topics` on a page of `client`'s session."""
+
         request = RequestFactory().get("/")
         request.user = user or AnonymousUser()
         if client is not None:
             request.session = await client.asession()
+
         arguments = " ".join([*(f'"{topic}"' for topic in topics), *(f"{key}={value}" for key, value in tag.items())])
         template = Template(f"{{% load pg_sse %}}{{% sse_attrs {arguments} %}}")
         return connect_url(await sync_to_async(template.render)(Context({"request": request})))
 
     async def assert_starts_live(self, url: str, topic: str, client: AsyncClient | None = None) -> None:
         """An event sent before the connect stays unread; the stream starts with live events."""
+
         await sync_to_async(publish.broadcast)(topic, "<p>missed</p>")
         stream = await self.open_url(url, client=client)
         await sync_to_async(publish.broadcast)(topic, "<p>live</p>")
@@ -863,6 +911,7 @@ class RenderPositionTest(StreamTestCase):
         seen = await StreamEvent.objects.alatest("id")
         await StreamEvent.objects.acreate(topic="public:news", data="missed")
         stream = await self.open_url(url, headers={"Last-Event-ID": signed(seen.id, "public:news")})
+
         self.assertIn("missed", await self.next_message(stream))
 
     @stops_the_hub
@@ -879,12 +928,14 @@ class ReceiveTest(SimpleTestCase):
         hub = hub_module.Hub()
         with mock.patch.object(hub, "_listen", mock.AsyncMock()):
             queue = hub.subscribe(["public:news"], messages.Owner(()))
+
         one, three = messages.Message(1, "public:news", "", "one"), messages.Message(3, "public:news", "", "three")
         # The unread event 2 comes without its data.
         rows = [(1, "public:news", "", "one"), (2, "public:other", "", None), (3, "public:news", "", "three")]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=rows)) as fetch:
             # The unread id 2 lies between the two; last_id must not pass 3 before it is delivered.
             await hub._receive(["1:public:news", "2:public:other", "3:public:news"])
+
         fetch.assert_awaited_once_with(mock.ANY, [["public:news"], [1, 2, 3]])
         self.assertEqual([queue.get_nowait(), queue.get_nowait()], [one, three])
         self.assertEqual(hub.last_id, 3)
@@ -895,6 +946,7 @@ class ReceiveTest(SimpleTestCase):
         close_topic = owner.close_topics[0]
         with mock.patch.object(hub, "_listen", mock.AsyncMock()):
             hub.subscribe(["public:news"], messages.Owner(()))
+
         late: list[hub_module.Queue] = []
         rows = {1: (1, "public:news", "", "one"), 2: (2, close_topic, "", ""), 3: (3, "public:other", "", "three")}
 
@@ -904,12 +956,14 @@ class ReceiveTest(SimpleTestCase):
                     late.append(hub.subscribe(["public:other"], owner))
             if len(params) == 1:
                 return [rows[event_id] for event_id in params[0]]
+
             read, ids = params
             return [(*rows[event_id][:3], rows[event_id][3] if rows[event_id][1] in read else None) for event_id in ids]
 
         with mock.patch.object(hub.live, "fetch", fetch):
             payloads = ["1:public:news", f"2:{close_topic}", "3:public:other"]
             await hub._receive(payloads)
+
         # The close ends the late queue, so event 3 never reaches it.
         self.assertEqual([late[0].get_nowait()], [messages.Signal.REVOKED])
         self.assertEqual(hub.last_id, 3)
@@ -919,9 +973,11 @@ class ReceiveTest(SimpleTestCase):
         hub = hub_module.Hub()
         with mock.patch.object(hub, "_listen", mock.AsyncMock()):
             queue = hub.subscribe(["public:news"], messages.Owner.of(user="7", session=None))
+
         close_topic = messages.Owner.of(user="7", session=None).close_topics[0]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=[])) as fetch:
             await hub._receive(["1:public:news", f"2:{close_topic}"])
+
         fetch.assert_awaited_once()
         self.assertTrue(queue.empty())
         self.assertIsNone(hub.last_id)
@@ -931,9 +987,11 @@ class ReceiveTest(SimpleTestCase):
         owner = messages.Owner.of(user="7", session=None)
         with mock.patch.object(hub, "_listen", mock.AsyncMock()):
             queue = hub.subscribe(["public:news"], owner)
+
         rows = [(5, owner.close_topics[0], "", "")]
         with mock.patch.object(hub.live, "fetch", mock.AsyncMock(return_value=rows)) as fetch:
             await hub._receive([messages.notify_payload(5, owner.close_topics[0])])
+
         fetch.assert_awaited_once()
         self.assertIs(queue.get_nowait(), messages.Signal.REVOKED)
 
@@ -967,10 +1025,12 @@ class HubRobustnessTest(StreamTestCase):
             pid = await sync_to_async(backend_pid_of_listener)()
             if not await asyncio.to_thread(is_local_postgres, pid):
                 self.skipTest("The PostgreSQL server is not a local process.")
+
             try:
                 os.kill(pid, signal.SIGSTOP)
             except (PermissionError, ProcessLookupError):
                 self.skipTest("The PostgreSQL backend cannot be stopped from here.")
+
             try:
                 with self.assertLogs(hub_module.logger, "WARNING"):
                     await sync_to_async(publish.broadcast)("public:news", "<p>after</p>")
@@ -996,6 +1056,7 @@ class HubRobustnessTest(StreamTestCase):
                 async with asyncio.timeout(5):
                     while "public:other" not in hub.queues:
                         await asyncio.sleep(0.01)
+
             return await fetch(query, params)
 
         # Stored without NOTIFY, so only a replay delivers them.
@@ -1008,9 +1069,11 @@ class HubRobustnessTest(StreamTestCase):
                     while not opening:
                         await asyncio.sleep(0.01)
                 stream = await asyncio.wait_for(opening[0], 10)
+
         self.assertEqual(caught_up, [["public:news"]])
         self.assertIn("data: news", await self.next_message(reader))
         self.assertIn("data: missed", await self.next_message(stream))
+
         await sync_to_async(publish.broadcast)("public:other", "after")
         self.assertIn("data: after", await self.next_message(stream))
 
@@ -1024,6 +1087,7 @@ class HubRobustnessTest(StreamTestCase):
             await hub._catch_up()
         finally:
             await hub.stop()
+
         self.assertEqual(hub.last_id, unread.id)
 
     @stops_the_hub
@@ -1063,17 +1127,21 @@ class HubRobustnessTest(StreamTestCase):
         with mock.patch.object(hub_module, "_connect", side_effect=refused) as connect:
             with self.assertRaises(psycopg.OperationalError):
                 await hub_connection.fetch(sql.SQL("SELECT 1"), [])
+
         connect.assert_called_once()
 
     @contextlib.asynccontextmanager
     async def stopped_backend(self, pid: int) -> AsyncGenerator[None, None]:
         """SIGSTOP keeps the backend's TCP connection open but silent, as after a failover."""
+
         if not await asyncio.to_thread(is_local_postgres, pid):
             self.skipTest("The PostgreSQL server is not a local process.")
+
         try:
             os.kill(pid, signal.SIGSTOP)
         except (PermissionError, ProcessLookupError):
             self.skipTest("The PostgreSQL backend cannot be stopped from here.")
+
         try:
             yield
         finally:
@@ -1150,8 +1218,10 @@ class HubRobustnessTest(StreamTestCase):
         # A default kwarg would override PGCONNECT_TIMEOUT and a service file's connect_timeout.
         with mock.patch.dict(os.environ, PGCONNECT_TIMEOUT="30"):
             self.assertNotIn("connect_timeout", hub_module.connect_params())
+
         with mock.patch.dict(os.environ, PGSERVICE="pg_sse"):
             self.assertNotIn("connect_timeout", hub_module.connect_params())
+
         options = {**connection.settings_dict["OPTIONS"], "service": "pg_sse"}
         with mock.patch.dict(connection.settings_dict, OPTIONS=options):
             self.assertNotIn("connect_timeout", hub_module.connect_params())
@@ -1204,6 +1274,7 @@ class AsyncPublishTest(StreamTestCase):
         await client.aforce_login(user)
         stream = await self.open_stream(f"user:{user.pk}", client=client)
         await publish.aclose_streams(user=user)
+
         self.assertEqual(await self.next_message(stream), messages.CLOSED)
 
     @stops_the_hub
@@ -1213,6 +1284,7 @@ class AsyncPublishTest(StreamTestCase):
         await client.aforce_login(user)
         stream = await self.open_stream(f"user:{user.pk}", client=client)
         await publish.aclose_streams(session=await client.asession())
+
         self.assertEqual(await self.next_message(stream), messages.CLOSED)
 
     @stops_the_hub
@@ -1223,6 +1295,7 @@ class AsyncPublishTest(StreamTestCase):
         stream = await self.open_stream(f"notify:{user.pk}", client=client)
         await notifications.anotify(user, "New message", body="Ada wrote")
         message = await self.next_message(stream)
+
         self.assertIn("event: notification\n", message)
         self.assertIn('"title":"New message"', message)
         self.assertIn('"body":"Ada wrote"', message)
@@ -1246,11 +1319,14 @@ class AsyncPublishTest(StreamTestCase):
     async def test_the_async_variants_check_their_arguments(self):
         with self.assertRaises(ValueError):
             await publish.abroadcast("_close:user:1", "x")
+
         for event in ("closed", "hx:release", "a\nb"):
             with self.assertRaises(ValueError, msg=event):
                 await publish.abroadcast("public:news", "x", event=event)
+
         with self.assertRaises(ValueError):
             await publish.abroadcast_json("public:news", {}, event="")
+
         with self.assertRaises(ValueError):
             await publish.aclose_streams()
 
@@ -1265,6 +1341,7 @@ class SignalsTest(StreamTestCase):
 
             stream_signal.connect(receiver, weak=False)
             self.addCleanup(stream_signal.disconnect, receiver)
+
         return received
 
     async def logged_in_client(self, user: User) -> AsyncClient:
@@ -1281,6 +1358,7 @@ class SignalsTest(StreamTestCase):
         session_key = (await client.asession()).session_key
         assert session_key is not None
         ((name, stream),) = received
+
         self.assertEqual(name, "opened")
         self.assertRegex(stream.id, r"^[0-9a-f]{32}$")
         self.assertEqual(stream.user_pk, str(user.pk))
@@ -1312,6 +1390,7 @@ class SignalsTest(StreamTestCase):
         waiting.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await waiting
+
         self.assertEqual([name for name, _ in received], ["opened", "closed"])
         self.assertEqual(received[0][1], received[1][1])
 
@@ -1321,6 +1400,7 @@ class SignalsTest(StreamTestCase):
         user = await User.objects.acreate_user("ada")
         stream = await self.open_stream(f"user:{user.pk}", client=await self.logged_in_client(user))
         await sync_to_async(publish.close_streams)(user=user)
+
         self.assertEqual(await self.next_message(stream), messages.CLOSED)
         with self.assertRaises(StopAsyncIteration):
             await self.next_message(stream)
@@ -1336,6 +1416,7 @@ class SignalsTest(StreamTestCase):
         # Signal.asend_robust() logs the failure once, to django.dispatch.
         with self.assertLogs("django.dispatch", "ERROR"), self.assertNoLogs("django_pg_sse", "ERROR"):
             stream = await self.open_stream("public:news")
+
         await sync_to_async(publish.broadcast)("public:news", "<p>still</p>")
         self.assertIn("<p>still</p>", await self.next_message(stream))
 
@@ -1353,6 +1434,7 @@ class SignalsTest(StreamTestCase):
         stream = content_of(await AsyncClient().get("/events/?topic=public:news"))
         waiting = asyncio.ensure_future(anext(stream))
         self.assertTrue(await asyncio.to_thread(started.wait, 5))
+
         waiting.cancel()
         release.set()
         with contextlib.suppress(asyncio.CancelledError):
@@ -1367,6 +1449,7 @@ class SignalsTest(StreamTestCase):
 
         signals.stream_opened.connect(query, weak=False)
         self.addCleanup(signals.stream_opened.disconnect, query)
+
         calls: list[str] = []
 
         def note(sender: Any, **kwargs: Any) -> None:  # noqa: ARG001
@@ -1376,12 +1459,14 @@ class SignalsTest(StreamTestCase):
         self.addCleanup(signals.stream_opened.disconnect, note)
         with mock.patch.object(signals, "close_connection", side_effect=lambda: calls.append("close")):
             await self.open_stream("public:news")
+
         self.assertEqual(calls, ["close", "receiver", "close"])
 
     async def test_a_refused_or_unread_stream_sends_nothing(self):
         received = self.record()
         refused = await AsyncClient().get("/events/?topic=room:1")
         self.assertEqual(refused.status_code, 403)
+
         unread = await AsyncClient().get("/events/?topic=public:news")
         assert isinstance(unread, StreamingHttpResponse)
         content = unread.streaming_content
@@ -1392,6 +1477,7 @@ class SignalsTest(StreamTestCase):
 
 def open_aliases() -> list[str]:
     """The aliases with an open connection in the calling thread."""
+
     return [alias for alias in ("default", "direct") if connections[alias].connection is not None]
 
 
@@ -1410,6 +1496,7 @@ class ReceiverThreadTest(TransactionTestCase):
 
     async def in_shared_thread[T](self, function: Callable[[], T]) -> T:
         """Run `function` in the thread where asend() runs the receivers' sync code."""
+
         loop = asyncio.get_running_loop()
         return await loop.create_task(sync_to_async(function)(), context=signals.outside_request_thread())
 
@@ -1421,6 +1508,7 @@ class ReceiverThreadTest(TransactionTestCase):
 
         Return the aliases left open in the request's thread and in the shared thread.
         """
+
         signals.stream_opened.connect(receiver, weak=False)
         self.addCleanup(signals.stream_opened.disconnect, receiver)
 
@@ -1447,6 +1535,7 @@ class ReceiverThreadTest(TransactionTestCase):
             self.tasks.append(asyncio.get_running_loop().create_task(query()))
 
         request, _ = self.send_in_a_request(receiver)
+
         self.assertEqual(request, [])
         self.assertNotIn(self.request_thread, threads)
 
@@ -1470,6 +1559,7 @@ class ReceiverThreadTest(TransactionTestCase):
         # LocaleMiddleware activates the language in the request's context.
         with translation.override("de"):
             self.send_in_a_request(receiver)
+
         self.assertEqual(languages, ["de"])
 
     def test_close_connection_closes_default_and_the_hub_alias(self):
@@ -1494,6 +1584,7 @@ class ReceiverThreadTest(TransactionTestCase):
             signals.close_connection()
             self.assertEqual(open_aliases(), ["default", "direct"])
             publish.broadcast("public:news", "hi")
+
         self.assertTrue(StreamEvent.objects.filter(topic="public:news").exists())
 
 
@@ -1520,6 +1611,7 @@ class HubDatabaseAliasTest(StreamTestCase):
             rows = [await hub.live.fetch(query, []), await hub.streams.fetch(query, [])]
         finally:
             await hub.stop()
+
         self.assertEqual(rows, [[("pg_sse_direct",)]] * 2)
 
     @override_settings(PG_SSE={"DATABASE": "direct"})
@@ -1579,6 +1671,7 @@ class HubDatabaseAliasTest(StreamTestCase):
 
         with mock.patch.object(hub_module, "_connect", hang), self.assertLogs(hub_module.logger, "WARNING"):
             compared = await asyncio.wait_for(hub_module._verify_database(), 5)
+
         self.assertFalse(compared)
 
     @override_settings(PG_SSE={"DATABASE": "direct"})
@@ -1607,6 +1700,7 @@ class ImmediateDeliveryTest(StreamTestCase):
                 with contextlib.suppress(RuntimeError), transaction.atomic():
                     publish.broadcast("public:news", "<p>dropped</p>")
                     publish.broadcast("public:news", "<p>failed</p>", immediate=True)
+
                     # The transaction stays open until the stream has the event.
                     if not received.wait(5):
                         raise AssertionError("The stream did not receive the event in time.")
@@ -1620,6 +1714,7 @@ class ImmediateDeliveryTest(StreamTestCase):
         received.set()
         await sending
         self.assertIn("<p>failed</p>", message)
+
         await sync_to_async(publish.broadcast)("public:news", "<p>after</p>")
         # The rolled-back event never arrives.
         self.assertIn("<p>after</p>", await self.next_message(stream))
@@ -1641,12 +1736,14 @@ class HubConnectionOptionsTest(TransactionTestCase):
                 rows = [await hub.live.fetch(query, []), await hub.streams.fetch(query, [])]
         finally:
             await hub.stop()
+
         self.assertEqual(rows, [[("pg-sse-test",)]] * 2)
 
     async def test_hub_connections_take_the_configured_role(self):
         await sync_to_async(self.run_sql)("DROP ROLE IF EXISTS {}")
         await sync_to_async(self.run_sql)("CREATE ROLE {} NOLOGIN")
         self.addCleanup(self.run_sql, "DROP ROLE IF EXISTS {}")
+
         options = {**connection.settings_dict["OPTIONS"], "assume_role": ROLE}
         hub = hub_module.Hub()
         try:
@@ -1655,6 +1752,7 @@ class HubConnectionOptionsTest(TransactionTestCase):
                 rows = [await hub.live.fetch(query, []), await hub.streams.fetch(query, [])]
         finally:
             await hub.stop()
+
         self.assertEqual(rows, [[(ROLE,)]] * 2)
 
     @override_settings(PG_SSE={"DATABASE": "direct"})
@@ -1662,6 +1760,7 @@ class HubConnectionOptionsTest(TransactionTestCase):
         await sync_to_async(self.run_sql)("DROP ROLE IF EXISTS {}")
         await sync_to_async(self.run_sql)("CREATE ROLE {} NOLOGIN")
         self.addCleanup(self.run_sql, "DROP ROLE IF EXISTS {}")
+
         direct = connections["direct"].settings_dict
         hub = hub_module.Hub()
         try:
@@ -1669,4 +1768,5 @@ class HubConnectionOptionsTest(TransactionTestCase):
                 rows = await hub.live.fetch(sql.SQL("SELECT current_user"), [])
         finally:
             await hub.stop()
+
         self.assertEqual(rows, [(ROLE,)])

@@ -76,6 +76,7 @@ def broadcast(
     TransactionManagementError while that alias is inside atomic(), and DatabaseError when the
     write fails, such as after waiting PG_SSE["QUERY_TIMEOUT"] seconds for the publish lock.
     """
+
     _check_arguments(topic, event, latest, max_age)
     (_publish_immediately if immediate else _broadcast)(topic, data, event, latest, max_age)
 
@@ -91,9 +92,11 @@ def broadcast_json(
     Raises ValueError without an event name and for NaN or Infinity, which JSON.parse() rejects,
     besides the cases of broadcast(). Raises SynchronousOnlyOperation in a running event loop.
     """
+
     # htmx would swap a message without an event name into the page as HTML.
     if not event:
         raise ValueError("broadcast_json() needs an event name.")
+
     # allow_nan=False: JSON.parse() in the browser rejects NaN and Infinity.
     data = json.dumps(value, cls=DjangoJSONEncoder, separators=(",", ":"), allow_nan=False)
     broadcast(topic, data, event, latest, max_age, immediate=immediate)
@@ -101,12 +104,15 @@ def broadcast_json(
 
 def _check_arguments(topic: str, event: str, latest: str, max_age: int | None) -> None:
     """Raise the ValueError that broadcast() raises for these arguments."""
+
     if topic.startswith(RESERVED_PREFIX):
         raise ValueError(f"Topics starting with {RESERVED_PREFIX!r} are reserved.")
+
     # The database would refuse a longer value after the commit, where it is only logged.
     _check_length("An SSE topic", topic, TOPIC_MAX_LENGTH)
     _check_name("An SSE event name", event, EVENT_MAX_LENGTH)
     _check_name("A latest key", latest, LATEST_MAX_LENGTH)
+
     if event in RESERVED_EVENTS or event.startswith(RESERVED_EVENT_PREFIX):
         raise ValueError(f"The event name {event!r} is reserved.")
     if max_age is not None and not (is_positive_int(max_age) and max_age <= MAX_AGE_LIMIT):
@@ -149,12 +155,15 @@ def _publish_immediately(topic: str, data: str, event: str, latest: str, max_age
     alias = conf.get("IMMEDIATE_DATABASE")
     if alias is None:
         raise ImproperlyConfigured('immediate=True needs PG_SSE["IMMEDIATE_DATABASE"], a second alias of the database.')
+
     database = connections[alias]
     if database.in_atomic_block:
         raise TransactionManagementError(f"immediate=True writes through {alias!r}, which is inside atomic().")
+
     # The caller's transaction may hold the publish lock, as a TestCase with captureOnCommitCallbacks
     # does. Waiting for it from the same thread would never end.
     lock_timeout = f"{max(1, round(conf.get('QUERY_TIMEOUT') * 1000))}ms"
+
     # E008 keeps the alias in autocommit, so the statement is its own transaction.
     with database.cursor() as cursor:
         cursor.execute(
@@ -178,6 +187,7 @@ def _publish_sql(*, lock_timeout: bool = False) -> str:
     A null max_age makes the interval, and with it `expires`, null.
     The payload matches notify_payload().
     """
+
     table = connection.ops.quote_name(StreamEvent._meta.db_table)
     timeout = "timeout AS (SELECT set_config('lock_timeout', %s, true))," if lock_timeout else ""
     source = "FROM timeout" if lock_timeout else ""
@@ -208,11 +218,14 @@ def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase 
     Raises ValueError without a user and a session, and for an anonymous user.
     Raises SynchronousOnlyOperation in a running event loop; use aclose_streams() there.
     """
+
     if user is None and session is None:
         raise ValueError("close_streams() needs a user or a session.")
+
     # An anonymous user has no pk, so its close topic would name no stream.
     if user is not None and user.pk is None:
         raise ValueError("close_streams() needs a saved user, not an anonymous one.")
+
     # A session without a key was never saved, so no stream was opened with it.
     owner = Owner.of(
         user=str(user.pk) if user is not None else None,
@@ -220,6 +233,7 @@ def close_streams(*, user: AbstractBaseUser | None = None, session: SessionBase 
     )
     for topic in owner.close_topics:
         _broadcast(topic, "")
+
     # A position before the close would make the page's stream skip its replay; sse_attrs reads anew.
     page_read.set(None)
 
@@ -229,6 +243,7 @@ async def abroadcast(
     topic: str, data: str, event: str = "", latest: str = "", max_age: int | None = None, *, immediate: bool = False
 ) -> None:
     """broadcast() for async code. It runs in Django's sync thread and raises what broadcast() raises."""
+
     await sync_to_async(broadcast)(topic, data, event, latest, max_age, immediate=immediate)
 
 
@@ -236,11 +251,13 @@ async def abroadcast_json(
     topic: str, value: Any, *, event: str, latest: str = "", max_age: int | None = None, immediate: bool = False
 ) -> None:
     """broadcast_json() for async code. It raises what broadcast_json() raises."""
+
     await sync_to_async(broadcast_json)(topic, value, event=event, latest=latest, max_age=max_age, immediate=immediate)
 
 
 async def aclose_streams(*, user: AbstractBaseUser | None = None, session: SessionBase | None = None) -> None:
     """close_streams() for async code. It raises what close_streams() raises."""
+
     await sync_to_async(close_streams)(user=user, session=session)
 
 
@@ -250,16 +267,19 @@ def stream_position() -> int:
     Call it before the queries of a page's state, and pass it to `sse_attrs` as `since`.
     An event between the two then arrives twice rather than not at all.
     """
+
     return StreamEvent.objects.aggregate(newest=Max("id"))["newest"] or 0
 
 
 async def astream_position() -> int:
     """stream_position() for async code."""
+
     return await sync_to_async(stream_position)()
 
 
 # Signals pass sender by keyword, so it keeps its name although the receiver ignores it.
 def close_session_streams(sender: Any, request: HttpRequest | None, **kwargs: Any) -> None:  # noqa: ARG001
     """A user_logged_out receiver: other tabs of the session lose the user's topics."""
+
     if request is not None:
         close_streams(session=request.session)

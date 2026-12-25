@@ -59,6 +59,7 @@ class CheckTest(SimpleTestCase):
             with override_settings(PG_SSE={"QUERY_TIMEOUT": value}):
                 errors = checks.check_query_timeout(None)
             self.assertEqual([error.id for error in errors], ["pg_sse.E004"], value)
+
         for value in (0.5, 30):
             with override_settings(PG_SSE={"QUERY_TIMEOUT": value}):
                 self.assertEqual(checks.check_query_timeout(None), [], value)
@@ -67,9 +68,11 @@ class CheckTest(SimpleTestCase):
         with override_settings(PG_SSE={"DATABASE": "missing"}):
             errors = checks.check_hub_database(None)
         self.assertEqual([error.id for error in errors], ["pg_sse.E005"])
+
         with override_settings(PG_SSE={"DATABASE": {"NAME": "app"}}):
             errors = checks.check_hub_database(None) + checks.check_postgresql(None)
         self.assertEqual([error.id for error in errors], ["pg_sse.E005"])
+
         with override_settings(PG_SSE={"DATABASE": "direct"}):
             self.assertEqual(checks.check_hub_database(None), [])
 
@@ -90,6 +93,7 @@ class CheckTest(SimpleTestCase):
             ({"IMMEDIATE_DATABASE": "direct"}, {"ATOMIC_REQUESTS": True}),
             ({"IMMEDIATE_DATABASE": "direct"}, {"AUTOCOMMIT": False}),
         ]
+
         for pg_sse, alias_settings in cases:
             with override_settings(PG_SSE=pg_sse), mock.patch.dict(direct, alias_settings):
                 errors = checks.check_immediate_database(None) + checks.check_postgresql(None)
@@ -115,6 +119,7 @@ class CheckTest(SimpleTestCase):
 class ConnectionPoolCheckTest(SimpleTestCase):
     def pools(self, **pools: bool) -> contextlib.ExitStack:
         """Turn Django's connection pool on or off per alias for the duration of the block."""
+
         stack = contextlib.ExitStack()
         for alias, pool in pools.items():
             current: dict[str, Any] = connections[alias].settings_dict.get("OPTIONS") or {}
@@ -129,8 +134,10 @@ class ConnectionPoolCheckTest(SimpleTestCase):
     def test_default_without_a_pool_is_w002(self):
         with self.pools(default=False):
             ((check_id, message),) = self.warnings()
+
         self.assertEqual(check_id, "pg_sse.W002")
         self.assertIn("'default'", message)
+
         with self.pools(default=True):
             self.assertEqual(self.warnings(), [])
 
@@ -139,8 +146,10 @@ class ConnectionPoolCheckTest(SimpleTestCase):
         # Behind PgBouncer, a project silences W002 for default and keeps W003 for the direct alias.
         with self.pools(default=True, direct=False):
             self.assertEqual([check_id for check_id, _ in self.warnings()], ["pg_sse.W003"])
+
         with self.pools(default=False, direct=False):
             self.assertEqual([check_id for check_id, _ in self.warnings()], ["pg_sse.W002", "pg_sse.W003"])
+
         with self.pools(default=True, direct=True):
             self.assertEqual(self.warnings(), [])
 

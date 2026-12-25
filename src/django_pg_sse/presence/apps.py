@@ -25,5 +25,6 @@ class PresenceConfig(AppConfig):
         checks.register(check_presence_topics)
         checks.register(check_presence_identity)
         checks.register(check_presence_list_delay)
+
         stream_opened.connect(stream_opened_receiver, dispatch_uid="pg_sse.presence.opened")
         stream_closed.connect(stream_closed_receiver, dispatch_uid="pg_sse.presence.closed")

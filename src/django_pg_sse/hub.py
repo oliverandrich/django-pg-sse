@@ -49,19 +49,23 @@ MESSAGE_COLUMNS = "id, topic, event, data"
 
 def hub_database() -> BaseDatabaseWrapper:
     """The Django connection whose settings the hub's own connections use: PG_SSE["DATABASE"]."""
+
     return connections[conf.get("DATABASE")]
 
 
 def connect_params(database: BaseDatabaseWrapper | None = None) -> dict[str, Any]:
     """Arguments for a psycopg connection to `database`, the hub's by default, outside Django's pool."""
+
     params: dict[str, Any] = (database or hub_database()).get_connection_params()
     # Django's sync cursor factory and adapter context do not fit an AsyncConnection.
     params.pop("cursor_factory", None)
     params.pop("context", None)
+
     defaults: dict[str, Any] = dict(SOCKET_OPTIONS)
     # A kwarg would override PGCONNECT_TIMEOUT and a service file's connect_timeout.
     if not {"PGCONNECT_TIMEOUT", "PGSERVICE"} & os.environ.keys() and "service" not in params:
         defaults["connect_timeout"] = CONNECT_TIMEOUT
+
     return {**defaults, **params}
 
 
@@ -95,6 +99,7 @@ class _Connection:
             except psycopg.OperationalError:
                 if not conn.closed:
                     raise
+
             # A restarted server ends the connection; one new connection retries the query.
             return await _fetch(await self._open(), query, params)
 
@@ -120,6 +125,7 @@ class Transaction:
         self, query: sql.SQL | sql.Composed, params: Sequence[Any] | Mapping[str, Any]
     ) -> list[tuple[Any, ...]]:
         """The rows of `query`; it gives up after QUERY_TIMEOUT with OperationalError."""
+
         return await _fetch(self.connection, query, params)
 
 
@@ -139,10 +145,12 @@ class StreamPool:
     async def _open(self) -> AsyncConnectionPool[Connection]:
         if (pool := self.pool) is not None:
             return pool
+
         async with self.lock:
             # A stream may outlive Hub.stop(); a new pool would stay open with nothing to close it.
             if self.closed:
                 raise RuntimeError("The hub has stopped.")
+
             if (pool := self.pool) is None:
                 pool = AsyncConnectionPool[Connection](
                     kwargs={**connect_params(), "autocommit": True},
@@ -154,11 +162,13 @@ class StreamPool:
                 )
                 await pool.open()
                 self.pool = pool
+
             return pool
 
     @contextlib.asynccontextmanager
     async def transaction(self) -> AsyncGenerator[Transaction, None]:
         """A transaction on one pooled connection; each of its queries gives up after QUERY_TIMEOUT."""
+
         async with self.connection() as conn, conn.transaction():
             yield Transaction(conn)
 
@@ -169,10 +179,12 @@ class StreamPool:
             except psycopg.OperationalError:
                 if not conn.closed:
                     raise
+
         # A restarted server ends every pooled connection; check() drops the closed idle ones.
         # A half-open idle connection would hold check(), so it gets the query timeout too.
         async with _within(conf.get("QUERY_TIMEOUT"), "The pool check did not finish."):
             await (await self._open()).check()
+
         async with self.connection() as conn:
             return await _fetch(conn, query, params)
 
@@ -216,12 +228,15 @@ class Hub:
 
         Starts the listener on first use.
         """
+
         queue: Queue = asyncio.Queue(QUEUE_SIZE)
         self.subscriptions[queue] = keys = [*topics, *owner.close_topics]
         for topic in keys:
             self.queues.setdefault(topic, set()).add(queue)
+
         if self.task is None or self.task.done():
             self.task = asyncio.get_running_loop().create_task(self._listen())
+
         return queue
 
     def unsubscribe(self, queue: Queue) -> None:
@@ -233,10 +248,12 @@ class Hub:
 
     async def replay(self, topics: list[str], after_id: int) -> list[Message]:
         """Up to REPLAY_BATCH events of `topics` after `after_id`, oldest first."""
+
         return await _replay(self.streams, topics, after_id)
 
     async def newest(self) -> int:
         """The newest stored id, read on the connections of opening streams."""
+
         return await _newest(self.streams)
 
     async def _verify(self) -> None:
@@ -247,6 +264,7 @@ class Hub:
 
     async def any_since(self, topics: list[str], after_id: int) -> bool:
         """Whether one of `topics` has an event after `after_id`."""
+
         query = _select("WHERE topic = ANY(%s) AND id > %s LIMIT 1")
         return bool(await self.streams.fetch(query, [topics, after_id]))
 
@@ -263,6 +281,7 @@ class Hub:
             self.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.task
+
         try:
             for callback in self.on_stop:
                 await callback()
@@ -280,18 +299,21 @@ class Hub:
                     if self.last_id is None:
                         # Read before LISTEN: a later commit arrives by NOTIFY or in the catch-up.
                         self.last_id = await self._newest()
+
                     await listening.execute(sql.SQL("LISTEN {}").format(sql.Identifier(CHANNEL)))
                     await self._catch_up()
                     self.ready.set()
                     if not self.verified and (self.verification is None or self.verification.done()):
                         # A task: a slow default must not hold the streams that wait for ready.
                         self.verification = asyncio.get_running_loop().create_task(self._verify())
+
                     delays = RECONNECT_DELAYS
                     while True:
                         notifies = listening.notifies(timeout=HEALTH_SECONDS, stop_after=1)
                         if not (payloads := [notify.payload async for notify in notifies]):
                             await _check(listening)
                             continue
+
                         # One query then loads the events of every NOTIFY received so far.
                         payloads += [notify.payload async for notify in listening.notifies(timeout=0)]
                         await self._receive(payloads)
@@ -300,6 +322,7 @@ class Hub:
             except Exception:
                 # Open streams depend on this task; nothing else would restart it.
                 logger.exception("The SSE listener failed; restarting.")
+
             self.ready.clear()
             await asyncio.sleep(delays[0])
             delays = delays[1:] or delays
@@ -311,22 +334,27 @@ class Hub:
                 logger.warning("Ignored a NOTIFY on %s with the payload %r.", CHANNEL, payload)
             else:
                 events.append(parsed)
+
         if not events:
             return
+
         # Any role that can connect to the database can NOTIFY, so only stored events count.
         # The table's topic counts too, and data loads only for topics this hub reads.
         rows = await self.live.fetch(_stored(), [list(self.queues), [event_id for event_id, _ in events]])
         stored = {row[0]: row[1] for row in rows}
         loaded = {row[0]: Message(*row) for row in rows if row[3] is not None}
         requested = set(loaded)
+
         # A stream may subscribe while a query runs, so each query is followed by another check.
         while wanted := [id_ for id_, topic in stored.items() if topic in self.queues and id_ not in requested]:
             requested.update(wanted)
             rows = await self.live.fetch(_select("WHERE id = ANY(%s)"), [wanted])
             loaded |= {row[0]: Message(*row) for row in rows}
+
         # No await from here on, so the subscriptions stay as checked.
         for event_id in sorted(loaded):
             self._deliver(loaded[event_id])
+
         # Unread ids advance only now, so _deliver skips none of the read ones before them.
         # They still count for the catch-up after a reconnect.
         if stored:
@@ -339,12 +367,14 @@ class Hub:
             # A database restore left last_id beyond every stored id; _deliver would drop new events.
             logger.warning("The newest event id fell from %s to %s; following the table.", self.last_id, newest)
             self.last_id = newest
+
         while self.queues and (after := self.last_id or 0) < newest:
             messages = await _replay(self.live, list(self.queues), after, newest)
             for message in messages:
                 self._deliver(message)
             if len(messages) < REPLAY_BATCH:
                 break
+
         # Ids of unread topics count too: a stream subscribing now sees last_id beyond them,
         # so it looks for closes it missed.
         self.last_id = max(self.last_id or 0, newest)
@@ -353,12 +383,14 @@ class Hub:
         # Ids become visible in order, so an id at or below last_id was delivered before.
         if self.last_id is not None and message.id <= self.last_id:
             return
+
         self.last_id = message.id
         queues = list(self.queues.get(message.topic, ()))
         if message.topic.startswith(CLOSE_PREFIX):
             for queue in queues:
                 self._end(queue, Signal.REVOKED)
             return
+
         for queue in queues:
             try:
                 queue.put_nowait(message)
@@ -389,6 +421,7 @@ async def _replay(
         "AND newer.id > event.id)) "
         "ORDER BY id LIMIT %s"
     ).format(table=_table())
+
     rows = await connection.fetch(query, [topics, after_id, up_to, up_to, REPLAY_BATCH])
     return [Message(*row) for row in rows]
 
@@ -414,9 +447,11 @@ async def _verify_database() -> bool:
     Return whether the comparison finished. A clone of the same cluster passes, because it keeps
     its system_identifier.
     """
+
     writers = conf.aliases() - {conf.get("DATABASE")}
     if not writers:
         return True
+
     aliases = sorted(writers)
     try:
         # One QUERY_TIMEOUT covers every side, so the sides connect at once.
@@ -428,6 +463,7 @@ async def _verify_database() -> bool:
     except psycopg.Error:
         logger.warning("Could not compare the hub's database; retrying after a reconnect.", exc_info=True)
         return False
+
     hub_side, *writer_sides = sides
     for alias, side in zip(aliases, writer_sides, strict=True):
         if side != hub_side:
@@ -437,15 +473,18 @@ async def _verify_database() -> bool:
                 alias,
                 side,
             )
+
     return True
 
 
 async def _database_identity(alias: str | None) -> Any:
     """The database name and cluster id that a new connection to `alias` reaches, the hub's for None."""
+
     if alias is None:
         connecting = _connect()
     else:
         connecting = psycopg.AsyncConnection.connect(**connect_params(connections[alias]), autocommit=True)
+
     async with await connecting as conn:
         query = "SELECT current_database(), (SELECT system_identifier FROM pg_control_system())"
         return await (await conn.execute(query)).fetchone()
@@ -493,6 +532,7 @@ def get_hub(*, create: bool = True) -> Hub | None:
 
     With create=False, None if the loop has no hub, such as after Hub.stop().
     """
+
     loop = asyncio.get_running_loop()
     if loop not in _hubs and create:
         _hubs[loop] = Hub()

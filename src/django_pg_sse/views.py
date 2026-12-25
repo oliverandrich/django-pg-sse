@@ -41,6 +41,7 @@ READY_TIMEOUT = 60
 @transaction.non_atomic_requests
 async def stream(request: HttpRequest) -> HttpResponseBase:
     """`?topic=a&topic=b`: one SSE stream for several topics, so a page needs one connection."""
+
     # Under WSGI, Django reads an async response whole before it sends, so a stream never sends.
     # The request's event loop ends with the view, so a hub started in it would never stop.
     if not isinstance(request, ASGIRequest):
@@ -48,18 +49,22 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
             "The stream view needs an ASGI server, such as granian, uvicorn or daphne. "
             "manage.py runserver and other WSGI servers cannot stream it."
         )
+
     topics = request.GET.getlist("topic")
     if not topics:
         return HttpResponseBadRequest("Name at least one topic.")
+
     # Reserved topics carry the package's own events, such as closes; no CAN_SUBSCRIBE may open them.
     if any(topic.startswith(RESERVED_PREFIX) for topic in topics):
         return HttpResponseForbidden()
+
     hub = get_hub()
     # Read before the check: a close committed after it has a larger id and is caught later.
     known = hub.last_id if hub.ready.is_set() else None
     authorized = await sync_to_async(_authorize)(request, topics, known)
     if authorized is None:
         return HttpResponseForbidden()
+
     owner, authorized_at, ids, info = authorized
     # An unsigned or foreign id resumes nothing; the stream starts with live events.
     if (header := request.headers.get("Last-Event-ID")) is not None:
@@ -67,6 +72,7 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
     else:
         # A first connect resumes from the position its page rendered at.
         last_event_id = ids.unsign_position(request.GET.get("since", ""))
+
     messages = _with_keepalives(_messages(hub, owner, authorized_at, ids, last_event_id, info))
     response = StreamingHttpResponse(messages, content_type="text/event-stream")
     add_never_cache_headers(response)
@@ -84,12 +90,15 @@ def _authorize(
 
     `known` is the hub's newest id. A hub that is not listening yet needs one query instead.
     """
+
     # An authenticated stream reads the newest id before the check, since a close may follow it.
     if request.user.is_authenticated and known is None:
         known = stream_position()
+
     can_subscribe = conf.can_subscribe()
     if not all(can_subscribe(request, topic) for topic in topics):
         return None
+
     owner = Owner.of_request(request)
     # Anonymous streams have no close topics: close_streams() needs a user or a session login.
     user_pk = session = None
@@ -99,6 +108,7 @@ def _authorize(
         session_key = session_key_of(request)
         session = digest(session_key) if session_key is not None else None
         authorized_at = known or 0
+
     info = StreamInfo(id=uuid.uuid4().hex, user_pk=user_pk, session=session, topics=tuple(topics), request=request)
     return owner, authorized_at, EventIds(owner, topics), info
 
@@ -113,6 +123,7 @@ async def _messages(  # noqa: PLR0913
 ) -> AsyncGenerator[str, None]:
     # Closed after the response middleware, which may query, such as for SESSION_SAVE_EVERY_REQUEST.
     await sync_to_async(signals.close_connection)()
+
     # Subscribed here, not in the view: a generator that never starts skips its finally.
     topics = list(info.topics)
     queue = hub.subscribe(topics, owner)
@@ -125,32 +136,39 @@ async def _messages(  # noqa: PLR0913
         except TimeoutError:
             # The browser reconnects, perhaps to a worker whose listener runs.
             return
+
         # After a database restore, the browser's id can lie beyond the newest event.
         # An id this worker has not seen yet may come from another worker, so the table decides.
         if last_event_id is not None and last_event_id > (hub.last_id or 0) and last_event_id > await hub.newest():
             last_event_id = None
         sent = last_event_id or 0
+
         # Set first: a disconnect during the receivers must still send stream_closed.
         opened = True
         await signals.asend(stream_opened, StreamInfo, stream=info)
         yield CONNECTED
+
         # A close among the events since authorisation reached the hub before this queue existed.
         missed = (hub.last_id or 0) > authorized_at
         if missed and await _revoked_since(hub, owner, authorized_at):
             yield CLOSED
             return
+
         # A close after the id took access away in between, so those events stay unread.
         if last_event_id is not None and not await _revoked_since(hub, owner, last_event_id):
             replayed = await hub.replay(topics, sent)
             for message in replayed:
                 sent = message.id
                 yield format_event(message, ids.sign(message.id))
+
             if len(replayed) == hub_module.REPLAY_BATCH:
                 return
+
         # A stream that received no event has no id, so its reconnect would replay nothing.
         # With the queue empty, every event up to the hub's last id was sent or is not for it.
         if queue.empty():
             yield format_position(ids.sign(max(hub.last_id or 0, sent)))
+
         while True:
             item = await queue.get()
             if item is Signal.OVERFLOW:
@@ -158,10 +176,12 @@ async def _messages(  # noqa: PLR0913
             if item is Signal.REVOKED:
                 yield CLOSED
                 return
+
             assert not isinstance(item, Signal)
             # The replay may already have sent what the queue collected meanwhile.
             if item.id <= sent:
                 continue
+
             sent = item.id
             yield format_event(item, ids.sign(item.id))
     finally:
@@ -177,6 +197,7 @@ async def _with_keepalives(messages: AsyncGenerator[str, None]) -> AsyncIterator
 
     A proxy idle timeout would otherwise cut a stream, whatever the stream waits for.
     """
+
     pending: asyncio.Future[str] | None = None
     try:
         while True:
@@ -185,11 +206,13 @@ async def _with_keepalives(messages: AsyncGenerator[str, None]) -> AsyncIterator
             if not done:
                 yield KEEPALIVE
                 continue
+
             finished, pending = pending, None
             try:
                 item = finished.result()
             except StopAsyncIteration:
                 return
+
             yield item
     finally:
         # A disconnect cancels this generator; the pending step then ends with the same cancellation.
