@@ -31,6 +31,7 @@ EVENTS = (
 
 def stream_page() -> str:
     """A page with htmx, stream.js and an element that sse_attrs connects, with htmx's default delays."""
+
     request = RequestFactory().get("/")
     request.user = AnonymousUser()
     source = '{% load pg_sse %}{% sse_scripts %}<div id="stream" {% sse_attrs "public:news" since=1 %}></div>'
@@ -51,6 +52,7 @@ class StreamServer:
         self.end = threading.Event()
         self.failures = 0
         self.answer = threading.Event()
+
         paths = {"/htmx.js": HTMX / "htmx.js", "/hx-sse.js": HTMX / "hx-sse.js"}
         paths |= {f"/static/django_pg_sse/{path.name}": path for path in STATIC.glob("*.js")}
         files = {url: path.read_bytes() for url, path in paths.items()}
@@ -93,6 +95,7 @@ class StreamServer:
                 try:
                     self.wfile.write(EVENTS.encode())
                     self.wfile.flush()
+
                     # The keepalive comments notice a client that went away.
                     while not server.end.wait(0.1):
                         self.wfile.write(b": keepalive\n\n")
@@ -111,6 +114,7 @@ class StreamServer:
 
     def end_streams(self) -> None:
         """Ends the open streams; the next connect stays open again."""
+
         self.end.set()
         time.sleep(0.2)
         self.end.clear()
@@ -137,6 +141,7 @@ def browser(request: pytest.FixtureRequest) -> Iterator[Browser]:
 @pytest.fixture
 def sse_errors() -> list[str]:
     """The htmx:sse:error lines the page logs, also while it unloads."""
+
     return []
 
 
@@ -159,16 +164,19 @@ def record(sse_errors: list[str], message: ConsoleMessage) -> None:
 
 def swapped(page: Page) -> None:
     """Waits until the stream's first message is in the element."""
+
     page.wait_for_function("document.querySelector('#stream')?.innerHTML.includes('live')")
 
 
 def streaming(page: Page) -> None:
     """Waits until the element's stream has a 200 response."""
+
     page.wait_for_function("document.querySelector('#stream')._htmx?.sse?.status === 200")
 
 
 def fire_beforeunload(page: Page) -> None:
     """The event a download link fires; the page stays."""
+
     page.evaluate("dispatchEvent(new Event('beforeunload'))")
 
 
@@ -201,9 +209,11 @@ def test_a_page_that_stays_after_beforeunload_resumes_and_keeps_the_normal_delay
     assert stream_server.connects[1][1] == EVENT_ID
     streaming(page)
     assert sse_errors == []
+
     ended = time.monotonic()
     stream_server.end_streams()
     wait_for_connects(stream_server, 3)
+
     # htmx's reconnectDelay of 500 ms with 30 % jitter.
     assert stream_server.connects[2][0] - ended < 1.5
 
@@ -217,6 +227,7 @@ def test_beforeunload_during_a_reconnect_keeps_the_stream(page: Page, stream_ser
     stream_server.answer.set()
     streaming(page)
     page.wait_for_timeout(500)
+
     assert page.evaluate("Boolean(document.querySelector('#stream')._htmx?.sse)")
 
 
@@ -228,9 +239,11 @@ def test_a_failed_reconnect_after_beforeunload_retries_with_the_normal_delay(
     wait_for_connects(stream_server, 2)
     failed = time.monotonic()
     wait_for_connects(stream_server, 3)
+
     # htmx's second attempt waits 1 s with 30 % jitter, not 6 s.
     assert stream_server.connects[2][0] - failed < 2
     streaming(page)
+
     # The next navigation aborts the stream again.
     page.reload()
     swapped(page)

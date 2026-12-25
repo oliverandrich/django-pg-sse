@@ -145,13 +145,16 @@ def stream_page(*, scripts: bool = False, max_attempts: int | None = None) -> st
 
     With `scripts`, sse_scripts loads stream.js. A short reconnectDelay keeps retries quick.
     """
+
     request = RequestFactory().get("/stream")
     request.user = AnonymousUser()
     source = "{% load pg_sse %}" + ("{% sse_scripts %}" if scripts else "")
     source += '<div id="stream" {% sse_attrs "public:news" since=1 config=config %}><p>kept</p></div>'
+
     config: dict[str, Any] = {"reconnectDelay": 50}
     if max_attempts is not None:
         config["reconnectMaxAttempts"] = max_attempts
+
     html = Template(source).render(Context({"request": request, "config": config}))
     return f"""<!doctype html><title>stream</title>
 <script>{PAGE_SCRIPT}</script>
@@ -193,11 +196,13 @@ def open_page(context: Any, query: str = "", errors: list[str] | None = None, *,
 
     `clock` installs Playwright's clock, so a test can move time forward.
     """
+
     page = context.new_page()
     if errors is not None:
         page.on("pageerror", lambda error: errors.append(str(error)))
     if clock:
         page.clock.install()
+
     page.goto(f"{ORIGIN}/{query}")
     page.wait_for_load_state()
     return page
@@ -208,10 +213,12 @@ def dispatch(page: Page, *, settle: bool = True, **notification: Any) -> None:
 
     With `settle`, it returns once the tab has decided, which in system mode happens at once.
     """
+
     page.evaluate(
         "data => document.body.dispatchEvent(new CustomEvent('notification', {bubbles: true, detail: {data}}))",
         json.dumps({"max_age": 300, **notification}),
     )
+
     if settle:
         settled(page)
 
@@ -221,6 +228,7 @@ def settled(page: Page, wait: int = 0) -> None:
 
     The script decides under a Web Lock, which grants requests in order.
     """
+
     page.evaluate(
         """wait => new Promise((resolve) => setTimeout(resolve, wait))
           .then(() => navigator.locks.request("pg-sse:notifications", () => {}))""",
@@ -230,6 +238,7 @@ def settled(page: Page, wait: int = 0) -> None:
 
 def toasts(page: Page) -> list[str]:
     """The titles of the pg-sse:notification events the page received."""
+
     return page.evaluate("window.toasts.map((n) => n.title)")
 
 
@@ -241,6 +250,7 @@ def test_shows_a_notification_with_its_options(context: Any) -> None:
     errors: list[str] = []
     page = open_page(context, errors=errors)
     dispatch(page, id="1", title="New message", body="Ada wrote", icon="/i.png", tag="chat:1", url="/chat/1/")
+
     expected = {"body": "Ada wrote", "icon": "/i.png", "tag": "chat:1", "data": {"url": "/chat/1/"}}
     assert shown(page) == [{"title": "New message", "options": expected}]
     assert errors == []
@@ -256,9 +266,11 @@ def test_the_button_asks_for_permission_and_hides(context: Any) -> None:
     page = open_page(context, "?permission=default")
     button = page.locator("[data-pg-sse-enable-notifications]")
     assert button.is_visible()
+
     button.click()
     page.wait_for_function("Notification.permission === 'granted'")
     assert not button.is_visible()
+
     dispatch(page, id="1", title="Hi", tag="1")
     assert [n["title"] for n in shown(page)] == ["Hi"]
 
@@ -274,6 +286,7 @@ def test_a_notification_another_tab_showed_is_not_shown_again(context: Any) -> N
     first, second = open_page(context), open_page(context)
     dispatch(first, id="1", title="Once", tag="1")
     dispatch(second, id="1", title="Once", tag="1")
+
     assert len(shown(first)) == 1
     assert shown(second) == []
 
@@ -291,6 +304,7 @@ def test_a_click_ignores_other_origins_and_javascript_urls(context: Any) -> None
     for index, url in enumerate(["javascript:document.title='pwned'", "https://example.com/"]):
         dispatch(page, id=str(index), title="Hi", tag=str(index), url=url)
         page.evaluate(f"window.shown[{index}].notification.listeners.click()")
+
     page.wait_for_timeout(200)
     assert (page.url, page.title()) == (f"{ORIGIN}/", "page")
 
@@ -301,6 +315,7 @@ def test_falls_back_to_a_service_worker_where_the_constructor_throws(context: An
     page = open_page(context, "?throwing", errors=errors)
     dispatch(page, id="1", title="Hi", tag="1", url="/chat/1/")
     page.wait_for_function("window.serviceWorkerShown.length === 1")
+
     ((title, options),) = page.evaluate("window.serviceWorkerShown.map(({title, options}) => [title, options])")
     assert (title, options["tag"], options["data"]) == ("Hi", "1", {"url": "/chat/1/"})
     assert errors == []
@@ -312,6 +327,7 @@ def test_a_notification_no_tab_could_show_stays_open_for_the_others(context: Any
     failing = open_page(context, "?throwing&without-worker", errors=errors)
     dispatch(failing, id="1", title="Hi", tag="1")
     failing.wait_for_timeout(200)
+
     other = open_page(context)
     dispatch(other, id="1", title="Hi", tag="1")
     assert [n["title"] for n in shown(other)] == ["Hi"]
@@ -324,6 +340,7 @@ def test_htmx_delivers_a_notification_event_to_the_script(context: Any) -> None:
     page = open_page(context, "htmx", errors=errors)
     page.wait_for_function("window.shown.length > 0")
     page.wait_for_timeout(1500)
+
     assert [n["title"] for n in shown(page)] == ["From htmx"]
     # The position event carries an id and swaps nothing into the element.
     assert page.inner_html("#stream") == ""
@@ -339,6 +356,7 @@ def test_page_mode_dispatches_an_event_in_a_visible_tab(context: Any) -> None:
     errors: list[str] = []
     page = open_page(context, "?page-mode&focused", errors=errors)
     dispatch(page, id="1", title="Hi", body="Ada wrote", tag="chat:1", url="/chat/1/", data={"room": 1})
+
     detail = page.evaluate("window.toasts[0]")
     expected = {"id": "1", "title": "Hi", "body": "Ada wrote", "tag": "chat:1", "url": "/chat/1/", "data": {"room": 1}}
     assert {key: detail[key] for key in expected} == expected
@@ -373,11 +391,13 @@ def test_page_mode_shows_a_notification_once_per_tab(context: Any) -> None:
 def test_only_the_visible_tab_shows_a_notification(context: Any) -> None:
     hidden = open_page(context, "?page-mode&visibility=hidden")
     visible = open_page(context, "?page-mode&focused")
+
     # The hidden tab receives it first and still leaves it to the visible one.
     dispatch(hidden, settle=False, id="1", title="Hi", tag="1")
     dispatch(visible, settle=False, id="1", title="Hi", tag="1")
     settled(hidden, WAIT)
     settled(visible)
+
     assert toasts(visible) == ["Hi"]
     assert (toasts(hidden), shown(hidden)) == ([], [])
 
@@ -385,19 +405,23 @@ def test_only_the_visible_tab_shows_a_notification(context: Any) -> None:
 def test_a_focused_tab_wins_over_a_visible_one(context: Any) -> None:
     visible = open_page(context, "?page-mode")
     focused = open_page(context, "?page-mode&focused")
+
     dispatch(visible, settle=False, id="1", title="Hi", tag="1")
     dispatch(focused, settle=False, id="1", title="Hi", tag="1")
     settled(visible, WAIT)
+
     assert (toasts(focused), toasts(visible)) == (["Hi"], [])
 
 
 def test_two_hidden_tabs_show_one_system_notification(context: Any) -> None:
     first = open_page(context, "?page-mode&visibility=hidden")
     second = open_page(context, "?page-mode&visibility=hidden")
+
     dispatch(first, settle=False, id="1", title="Hi", tag="1")
     dispatch(second, settle=False, id="1", title="Hi", tag="1")
     settled(first, WAIT)
     settled(second, WAIT)
+
     assert len(shown(first)) + len(shown(second)) == 1
     assert toasts(first) + toasts(second) == []
 
@@ -407,12 +431,15 @@ def test_without_permission_the_first_tab_made_visible_shows_it(context: Any) ->
     second = open_page(context, "?page-mode&visibility=hidden&permission=default")
     for page in (first, second):
         dispatch(page, settle=False, id="1", title="Hi", tag="1")
+
     settled(first, WAIT)
     settled(second, WAIT)
     assert toasts(first) + toasts(second) == []
+
     second.evaluate("setVisibility('visible', true)")
     settled(second, 100)
     assert toasts(second) == ["Hi"]
+
     first.evaluate("setVisibility('visible', true)")
     settled(first, 100)
     assert toasts(first) == []
@@ -424,6 +451,7 @@ def test_a_kept_notification_expires_with_its_max_age(context: Any) -> None:
     page.clock.run_for(61_000)
     page.evaluate("setVisibility('visible', true)")
     settled(page, 100)
+
     assert toasts(page) == []
 
 
@@ -443,8 +471,10 @@ def test_a_burst_keeps_the_ids_a_replay_can_deliver(context: Any) -> None:
         document.body.dispatchEvent(new CustomEvent("notification", { bubbles: true, detail: { data } }));
       }
     }""")
+
     settled(first)
     assert len(shown(first)) == 150
+
     dispatch(second, id="0", title="N0", tag="0")
     assert shown(second) == []
 
@@ -469,8 +499,10 @@ def test_htmx_delivers_a_notification_event_to_the_page(context: Any) -> None:
     errors: list[str] = []
     page = open_page(context, "htmx?page-mode&focused", errors=errors)
     page.wait_for_function("window.toasts.length > 0")
+
     # htmx reconnects and receives the event again; the tab shows it once.
     page.wait_for_timeout(1500)
+
     assert (toasts(page), shown(page)) == (["From htmx"], [])
     assert errors == []
 
@@ -521,6 +553,7 @@ def test_a_lasting_refusal_is_not_retried_and_not_swapped(context: Any, answer: 
     page = open_page(context, "stream?scripts")
     page.evaluate("window.finished")
     page.wait_for_timeout(250)
+
     assert events.first_connects == 1
     assert page.inner_html("#stream") == "<p>kept</p>"
 
@@ -532,6 +565,7 @@ def test_a_retry_pending_when_htmx_processes_the_element_again_connects_once(con
     page.evaluate("htmx.process(document.querySelector('#stream'))")
     connected(page)
     page.wait_for_timeout(200)
+
     assert events.first_connects == 2
 
 
@@ -563,8 +597,10 @@ def test_a_retry_due_while_another_connect_is_in_flight_opens_no_second_stream(c
           htmx.ajax('GET', element.getAttribute('hx-sse:connect'), {source: element});
         }"""
     )
+
     connected(page)
     page.wait_for_timeout(200)
+
     assert events.first_connects == 2
 
 

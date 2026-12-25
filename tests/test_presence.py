@@ -29,10 +29,13 @@ PRESENCE = {
 
 def name_from_session(request: HttpRequest) -> tuple[str, dict[str, Any]] | None:
     """An identity for visitors without an account, who picked a name."""
+
     if "name" not in request.session:
         return None
+
     session_key = request.session.session_key
     assert session_key is not None
+
     # A digest: every reader of the topic sees the identity, and a session key would let them take over the session.
     return f"session:{digest(session_key)}", {"name": request.session["name"]}
 
@@ -52,6 +55,7 @@ class PresenceTestCase(StreamTestCase):
 
         presence_changed.connect(receiver, weak=False)
         self.addCleanup(presence_changed.disconnect, receiver)
+
         # Short enough for a test, long enough for a reconnect inside it.
         self.enterContext(mock.patch.object(tracker, "GRACE_SECONDS", 0.3))
 
@@ -79,16 +83,19 @@ class PresenceTestCase(StreamTestCase):
 
     async def settle(self, seconds: float = 0.6) -> None:
         """Wait past the grace period, so a pending sweep has run."""
+
         await asyncio.sleep(seconds)
 
     def info_for(self, user: User, n: int) -> StreamInfo:
         """A stream's signal info without opening the stream."""
+
         request = RequestFactory().get("/events/")
         request.user = user
         return StreamInfo(id=f"{n:032x}", user_pk=str(user.pk), session=None, topics=(ROOM,), request=request)
 
     def insert_row(self, identity: str, *, closed: bool = False) -> None:
         """A row an hour past its heartbeat or its close, as a killed worker or a finished grace period leaves."""
+
         last_seen, closed_at = (
             ("now()", "now() - interval '1 hour'") if closed else ("now() - interval '1 hour'", "NULL")
         )
@@ -111,6 +118,7 @@ class JoinTest(PresenceTestCase):
         client, user = await self.client_for("ada")
         await self.open_stream(ROOM, client=client)
         ada = Presence(f"user:{user.pk}", {"name": "ada"})
+
         self.assertEqual(self.changes, [(ROOM, (ada,), ())])
         self.assertEqual(await apresent(ROOM), [ada])
         self.assertEqual(await sync_to_async(present)(ROOM), [ada])
@@ -128,12 +136,15 @@ class JoinTest(PresenceTestCase):
         # Two workers may open streams of one identity at the same moment.
         user = await User.objects.acreate_user("ada")
         infos = [self.info_for(user, n) for n in range(4)]
+
         # Four open pool connections, so the joins run in parallel rather than one after another.
         pool = hub_module.get_hub().streams
         await asyncio.gather(*(pool.fetch(sql.SQL("SELECT pg_sleep(0.2)"), []) for _ in infos))
+
         # Four trackers stand in for four workers; Hub.stop() stops each.
         trackers = [tracker.Tracker(hub_module.get_hub()) for _ in infos]
         await asyncio.gather(*(each.join(info) for each, info in zip(trackers, infos, strict=True)))
+
         self.assertEqual(len(self.changes), 1)
 
     @stops_the_hub
@@ -143,6 +154,7 @@ class JoinTest(PresenceTestCase):
         await self.open_stream(ROOM, client=ada_client)
         await self.open_stream(ROOM, client=grace_client)
         identities = [entry.identity for entry in await apresent(ROOM)]
+
         self.assertEqual(identities, [f"user:{ada.pk}", f"user:{grace.pk}"])
 
     @stops_the_hub
@@ -167,8 +179,10 @@ class JoinTest(PresenceTestCase):
         await session.asave()
         with override_settings(PG_SSE={**PRESENCE, "PRESENCE_IDENTITY": "tests.test_presence.name_from_session"}):
             await self.open_stream(ROOM, client=client)
+
         ((topic, (joined,), ()),) = self.changes
         self.assertEqual((topic, joined.meta), (ROOM, {"name": "Ada"}))
+
         assert session.session_key is not None
         self.assertEqual(joined.identity, f"session:{digest(session.session_key)}")
 
@@ -187,6 +201,7 @@ class LeaveTest(PresenceTestCase):
         stream = await self.open_stream(ROOM, client=client)
         await self.close(stream)
         self.assertEqual(len(self.changes), 1)
+
         await self.settle()
         ada = Presence(f"user:{user.pk}", {"name": "ada"})
         self.assertEqual(self.changes[1:], [(ROOM, (), (ada,))])
@@ -199,6 +214,7 @@ class LeaveTest(PresenceTestCase):
         await self.open_stream(ROOM, client=client)
         await self.close(first)
         await self.settle()
+
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(len(await apresent(ROOM)), 1)
 
@@ -209,6 +225,7 @@ class LeaveTest(PresenceTestCase):
         await self.close(stream)
         await self.open_stream(ROOM, client=client)
         await self.settle()
+
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(len(await apresent(ROOM)), 1)
 
@@ -232,8 +249,10 @@ class LeaveTest(PresenceTestCase):
             self.assertRaises(asyncio.CancelledError),
         ):
             await own.join(info)
+
         await own.leave(info)
         await self.settle()
+
         self.assertEqual(await apresent(ROOM), [])
         self.assertEqual(await sync_to_async(self.rows)(), 0)
 
@@ -245,6 +264,7 @@ class LeaveTest(PresenceTestCase):
         own = tracker.get_tracker()
         for info in infos:
             await own.join(info)
+
         sweep = own.sweep
         sweeps: list[None] = []
 
@@ -258,8 +278,10 @@ class LeaveTest(PresenceTestCase):
                 if n == len(infos) // 2:
                     # The later closes fall into the pending sweep's grace period.
                     await asyncio.sleep(tracker.GRACE_SECONDS / 2)
+
             await self.settle(1.0)
         self.assertLessEqual(len(sweeps), 2)
+
         # Each close gets its leave, also those after the pending sweep was scheduled.
         left = [entry for _, _, gone in self.changes for entry in gone]
         self.assertEqual(len(left), len(users))
@@ -271,6 +293,7 @@ class LeaveTest(PresenceTestCase):
         own = tracker.get_tracker()
         await own.stop()
         await own.join(self.info_for(user, 1))
+
         self.assertEqual((own.streams, own.heartbeat), ({}, None))
         self.assertEqual(await sync_to_async(self.rows)(), 0)
 
@@ -294,8 +317,10 @@ class LeaveTest(PresenceTestCase):
         info = self.info_for(user, 1)
         await tracker.get_tracker().join(info)
         await hub_module.get_hub().stop()
+
         # The stream closes after its hub stopped, as at loop shutdown.
         await tracker.stream_closed_receiver(sender=StreamInfo, stream=info)
+
         self.assertNotIn(asyncio.get_running_loop(), hub_module._hubs)
 
 
@@ -313,6 +338,7 @@ class UpdateTest(PresenceTestCase):
         await own.join(self.info_for(grace, 2))
         await self.rename(ada, "ada lovelace")
         await own.join(self.info_for(ada, 3))
+
         self.assertEqual(
             await apresent(ROOM),
             [Presence(f"user:{ada.pk}", {"name": "ada lovelace"}), Presence(f"user:{grace.pk}", {"name": "grace"})],
@@ -326,6 +352,7 @@ class UpdateTest(PresenceTestCase):
         await own.join(self.info_for(ada, 1))
         await self.rename(ada, "ada lovelace")
         await own.join(self.info_for(ada, 2))
+
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(self.updates, [(ROOM, (Presence(f"user:{ada.pk}", {"name": "ada lovelace"}),))])
 
@@ -348,6 +375,7 @@ class ExpiryTest(PresenceTestCase):
         await sync_to_async(self.truncate)()
         await asyncio.sleep(0.4)
         ada = Presence(f"user:{user.pk}", {"name": "ada"})
+
         self.assertEqual(await apresent(ROOM), [ada])
         # Other workers may have reported a leave for the lost rows meanwhile.
         self.assertEqual(self.changes, [(ROOM, (ada,), ()), (ROOM, (ada,), ())])
@@ -385,6 +413,7 @@ class ExpiryTest(PresenceTestCase):
                 await sync_to_async(self.insert_row)(f"user:{user.pk}", closed=closed)
                 await self.open_stream(ROOM, client=client)
                 ada = Presence(f"user:{user.pk}", {"name": user.username})
+
                 self.assertEqual(self.changes, [(ROOM, (ada,), ())])
 
     @stops_the_hub
@@ -394,6 +423,7 @@ class ExpiryTest(PresenceTestCase):
         await self.open_stream(ROOM, client=client)
         self.changes.clear()
         await tracker.get_tracker().sweep()
+
         self.assertEqual(self.changes, [])
         self.assertEqual(await sync_to_async(self.rows)(), 1)
 
@@ -410,8 +440,10 @@ class ExpiryTest(PresenceTestCase):
         self.enterContext(mock.patch.object(tracker, "EXPIRE_SECONDS", 1.0))
         client, _ = await self.client_for("ada")
         await self.open_stream(ROOM, client=client)
+
         # Longer than the expiry, which ten heartbeats each push back.
         await asyncio.sleep(1.6)
+
         self.assertEqual(len(self.changes), 1, self.changes)
         self.assertEqual(len(await apresent(ROOM)), 1)
 
@@ -456,6 +488,7 @@ class BroadcastPresentTest(PresenceTestCase):
         await sync_to_async(self.insert_present)("ada")
         await abroadcast_present(ROOM, names, event="online", latest="online", max_age=60)
         event = await StreamEvent.objects.aget(topic=ROOM)
+
         self.assertEqual((event.data, event.event, event.latest), ("ada", "online", "online"))
         self.assertIsNotNone(event.expires)
         self.assertIsNone(hub_module.get_hub(create=False))
@@ -468,6 +501,7 @@ class BroadcastPresentTest(PresenceTestCase):
         await sync_to_async(self.insert_present)("bob")
         await abroadcast_present(ROOM, lambda readers: "last:" + names(readers), event="online", latest="online")
         self.assertEqual(await self.stored(), [])
+
         await self.after_the_delay()
         event = await StreamEvent.objects.aget(topic=ROOM)
         self.assertEqual((event.data, event.event, event.latest), ("last:ada,bob", "online", "online"))
@@ -483,8 +517,10 @@ class BroadcastPresentTest(PresenceTestCase):
         with self.assertLogs("django_pg_sse", "WARNING") as logs:
             await abroadcast_present(ROOM, failing)
             await self.after_the_delay()
+
         self.assertIn(f"presence list of {ROOM} failed", logs.output[0])
         self.assertEqual(tracker.get_tracker().list_senders, {})
+
         await abroadcast_present(ROOM, names)
         await self.after_the_delay()
         self.assertEqual(await self.stored(), ["ada"])
@@ -501,10 +537,12 @@ class BroadcastPresentTest(PresenceTestCase):
             return names(readers)
 
         await abroadcast_present(ROOM, render_after_the_other)
+
         # Unlike to_thread(), run_in_executor() copies no context, which would carry the test's sync thread along.
         await asyncio.get_running_loop().run_in_executor(None, self.join_in_another_worker, "bob")
         other_sent.set()
         await self.after_the_delay()
+
         self.assertEqual(await self.stored(), ["ada,bob", "ada,bob"])
 
     @stops_the_hub
@@ -514,11 +552,13 @@ class BroadcastPresentTest(PresenceTestCase):
 
         presence_changed.connect(show_who_is_here, weak=False)
         self.addCleanup(presence_changed.disconnect, show_who_is_here)
+
         ada_client, _ = await self.client_for("ada")
         bob_client, _ = await self.client_for("bob")
         ada = await self.open_stream(ROOM, client=ada_client)
         await self.open_stream(ROOM, client=bob_client)
         message = await self.next_message(ada)
+
         self.assertIn("event: online\ndata: ada,bob\n", message)
 
     @stops_the_hub
@@ -530,6 +570,7 @@ class BroadcastPresentTest(PresenceTestCase):
             (ROOM, {"max_age": 0}),
             ("_close:x", {}),
         ]
+
         for topic, arguments in invalid:
             with self.assertRaises(ValueError, msg=(topic, arguments)):
                 await abroadcast_present(topic, names, **arguments)
@@ -541,6 +582,7 @@ class BroadcastPresentTest(PresenceTestCase):
         await abroadcast_present(ROOM, names)
         await hub.stop()
         await self.after_the_delay()
+
         self.assertEqual(await self.stored(), [])
 
 
@@ -564,6 +606,7 @@ class PresenceCheckTest(SimpleTestCase):
             with override_settings(PG_SSE={"PRESENCE_LIST_DELAY": value}):
                 errors = presence_checks.check_presence_list_delay(None)
             self.assertEqual([error.id for error in errors], ["pg_sse.E009"], value)
+
         for value in (0, 0.5, 2):
             with override_settings(PG_SSE={"PRESENCE_LIST_DELAY": value}):
                 self.assertEqual(presence_checks.check_presence_list_delay(None), [], value)

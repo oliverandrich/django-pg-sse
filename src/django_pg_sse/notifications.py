@@ -19,6 +19,7 @@ def notification_topic(user: AbstractBaseUser) -> str:
 
     Raises ValueError for an anonymous or unsaved user, whose topic no stream could read.
     """
+
     if user.pk is None:
         raise ValueError("A notification needs a saved user, not an anonymous one.")
     return f"notify:{user.pk}"
@@ -53,11 +54,14 @@ def notify(
     broadcast_json(), which also lists the errors of `immediate`.
     Raises SynchronousOnlyOperation in a running event loop; use anotify() there.
     """
+
     topic = notification_topic(user)
     if not title:
         raise ValueError("A notification needs a title.")
+
     # An explicit tag is also the latest key, so the check names the tag.
     _check_name("A notification tag", tag, LATEST_MAX_LENGTH)
+
     notification_id = uuid.uuid4().hex
     optional = {"body": body, "url": url, "icon": icon, "data": data}
     payload = {
@@ -68,6 +72,7 @@ def notify(
         "max_age": max_age,
         **{key: value for key, value in optional.items() if value},
     }
+
     broadcast_json(topic, payload, event=EVENT, latest=tag, max_age=max_age, immediate=immediate)
 
 
@@ -84,6 +89,7 @@ async def anotify(
     immediate: bool = False,
 ) -> None:
     """notify() for async code. It runs in Django's sync thread and raises what notify() raises."""
+
     await sync_to_async(notify)(
         user, title, body=body, url=url, icon=icon, tag=tag, max_age=max_age, data=data, immediate=immediate
     )

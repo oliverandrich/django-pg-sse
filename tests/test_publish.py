@@ -22,6 +22,7 @@ from django_pg_sse.models import StreamEvent
 
 def listener() -> psycopg.Connection[tuple[Any, ...]]:
     """A connection of its own that receives the NOTIFY broadcast() sends."""
+
     conn = psycopg.connect(**hub_module.connect_params(), autocommit=True)
     conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(messages.CHANNEL)))
     return conn
@@ -29,6 +30,7 @@ def listener() -> psycopg.Connection[tuple[Any, ...]]:
 
 def lock_holder() -> psycopg.Connection[tuple[Any, ...]]:
     """A connection of its own that holds the publish lock until it closes."""
+
     conn = psycopg.connect(**hub_module.connect_params(), autocommit=True)
     conn.execute("SELECT pg_advisory_lock(%s)", [publish.PUBLISH_LOCK_KEY])
     return conn
@@ -46,6 +48,7 @@ def wait_for_a_lock_waiter(conn: psycopg.Connection[tuple[Any, ...]]) -> None:
         if conn.execute(query, [key >> 32, key & 0xFFFFFFFF]).fetchone():
             return
         threading.Event().wait(0.05)
+
     raise AssertionError("The publish did not wait for the advisory lock.")
 
 
@@ -88,6 +91,7 @@ class FormatTest(SimpleTestCase):
         assert isinstance(field, CharField)
         limit = field.max_length
         assert limit is not None
+
         for topic in owner.close_topics:
             self.assertLessEqual(len(topic), limit)
 
@@ -99,6 +103,7 @@ class FormatTest(SimpleTestCase):
         owner = messages.Owner.of(user="7", session="abc")
         topics = ["public:news", "user:7"]
         signed = messages.EventIds(owner, topics).sign(42)
+
         self.assertEqual(messages.EventIds(owner, topics).unsign(signed), 42)
         # The topic order of the query string does not matter.
         self.assertEqual(messages.EventIds(owner, ["user:7", "public:news"]).unsign(signed), 42)
@@ -129,6 +134,7 @@ class CloseEventTest(TestCase):
         assert session.session_key is not None
         with self.captureOnCommitCallbacks(execute=True):
             publish.close_streams(session=session)
+
         close = StreamEvent.objects.get()
         self.assertNotIn(session.session_key, close.topic + close.data)
 
@@ -139,6 +145,7 @@ class BroadcastTest(TestCase):
             publish.broadcast("public:news", "<p>hi</p>")
             self.assertFalse(StreamEvent.objects.exists())
         self.assertEqual(len(callbacks), 1)
+
         event = StreamEvent.objects.get()
         self.assertEqual((event.topic, event.data, event.event), ("public:news", "<p>hi</p>", ""))
 
@@ -146,6 +153,7 @@ class BroadcastTest(TestCase):
         value = {"at": datetime(2026, 11, 16, 12, tzinfo=UTC), "price": Decimal("1.50"), "online": 12}
         with self.captureOnCommitCallbacks(execute=True):
             publish.broadcast_json("public:news", value, event="presence")
+
         event = StreamEvent.objects.get()
         expected = '{"at":"2026-11-16T12:00:00Z","price":"1.50","online":12}'
         self.assertEqual((event.event, event.data), ("presence", expected))
@@ -161,9 +169,11 @@ class BroadcastTest(TestCase):
             publish.broadcast("public:news", "<p>soon gone</p>", max_age=60)
             publish.broadcast_json("public:news", {"online": 2}, event="count", max_age=60)
             publish.broadcast("public:news", "<p>kept</p>")
+
         with connection.cursor() as cursor:
             cursor.execute("SELECT now()")
             (now,) = cursor.fetchone()
+
         expires = list(StreamEvent.objects.order_by("id").values_list("expires", flat=True))
         self.assertIsNone(expires[2])
         for value in expires[:2]:
@@ -175,6 +185,7 @@ class BroadcastTest(TestCase):
         for max_age in (0, -1, True, 1.5, 2**31):
             with self.assertRaises(ValueError, msg=max_age):
                 publish.broadcast("public:news", "x", max_age=max_age)  # ty: ignore[invalid-argument-type]
+
         with self.captureOnCommitCallbacks(execute=True):
             publish.broadcast("public:news", "x", max_age=2**31 - 1)
         self.assertTrue(StreamEvent.objects.exists())
@@ -188,8 +199,10 @@ class BroadcastTest(TestCase):
     def test_a_too_long_topic_or_event_name_is_refused_before_commit(self):
         with self.assertRaises(ValueError):
             publish.broadcast("public:" + "x" * 200, "<p>hi</p>")
+
         with self.assertRaises(ValueError):
             publish.broadcast("public:news", "<p>hi</p>", event="e" * 101)
+
         with self.captureOnCommitCallbacks(execute=True):
             publish.broadcast("p:" + "x" * 198, "<p>hi</p>", event="e" * 100)
         self.assertTrue(StreamEvent.objects.exists())
@@ -220,6 +233,7 @@ class BroadcastTest(TestCase):
                     publish.broadcast("public:news", "x", event=name)
                 with self.assertRaises(ValueError, msg=name):
                     publish.broadcast_json("public:news", {}, event=name)
+
         self.assertFalse(StreamEvent.objects.exists())
 
     def test_a_failed_publish_is_logged_not_raised(self):
@@ -265,12 +279,15 @@ class NotifyTest(TransactionTestCase):
         sender = threading.Thread(target=send)
         sender.start()
         wait_for_a_lock_waiter(holder)
+
         table = sql.Identifier(StreamEvent._meta.db_table)
         insert = sql.SQL("INSERT INTO {} (topic, event, data, created) VALUES ('public:news', '', 'direct', now())")
         holder.execute(insert.format(table))
         holder.execute("SELECT pg_advisory_unlock(%s)", [publish.PUBLISH_LOCK_KEY])
+
         sender.join(5)
         self.assertFalse(sender.is_alive())
+
         ids = dict(StreamEvent.objects.values_list("data", "id"))
         self.assertLess(ids["direct"], ids["published"])
 
@@ -286,6 +303,7 @@ class ImmediateTest(TransactionTestCase):
             publish.broadcast("public:news", "<p>failed</p>", immediate=True)
             publish.broadcast("public:news", "<p>dropped</p>")
             raise RuntimeError
+
         event = StreamEvent.objects.get()
         self.assertEqual(event.data, "<p>failed</p>")
         self.assertEqual(notified_ids(conn, 1), [event.id])
@@ -331,12 +349,15 @@ class ImmediateTest(TransactionTestCase):
         sender = threading.Thread(target=send)
         sender.start()
         wait_for_a_lock_waiter(holder)
+
         table = sql.Identifier(StreamEvent._meta.db_table)
         insert = sql.SQL("INSERT INTO {} (topic, event, data, created) VALUES ('public:news', '', 'direct', now())")
         holder.execute(insert.format(table))
         holder.execute("SELECT pg_advisory_unlock(%s)", [publish.PUBLISH_LOCK_KEY])
+
         sender.join(5)
         self.assertFalse(sender.is_alive())
+
         ids = dict(StreamEvent.objects.values_list("data", "id"))
         self.assertLess(ids["direct"], ids["published"])
 

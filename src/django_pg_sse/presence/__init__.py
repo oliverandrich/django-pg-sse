@@ -30,6 +30,7 @@ presence_changed = Signal()
 
 def user_identity(request: HttpRequest) -> tuple[str, dict[str, Any]] | None:
     """The default PRESENCE_IDENTITY: a logged-in user by primary key and username, else None."""
+
     user = request.user
     if not user.is_authenticated:
         return None

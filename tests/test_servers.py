@@ -84,12 +84,15 @@ def server(request: pytest.FixtureRequest, transactional_db: None, tmp_path: Pat
         "PG_SSE_KEEPALIVE_SECONDS": "1",
         "PG_SSE_CLOSED_LOG": str(closed_log),
     }
+
     program = BIN / COMMANDS[name][0]
     if not program.exists():
         pytest.fail(f"{name} is missing; mise run test-server installs the servers.")
+
     command = [str(program), *(part.format(port=port) for part in COMMANDS[name][1:])]
     with output.open("wb") as log:
         process = subprocess.Popen(command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+
     running = Server(name, f"http://{HOST}:{port}", process, closed_log, output)
 
     def listening() -> bool:
@@ -100,6 +103,7 @@ def server(request: pytest.FixtureRequest, transactional_db: None, tmp_path: Pat
 
     wait_until(listening, 20, f"{name} did not listen on {port}")
     yield running
+
     if process.poll() is None:
         process.terminate()
         try:
@@ -117,6 +121,7 @@ class Stream:
         request = self.client.build_request("GET", url or "/events/", params=None if url else {"topic": TOPIC})
         self.response = self.client.send(request, stream=True)
         assert self.response.status_code == 200, self.response.read()
+
         self.lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -131,6 +136,7 @@ class Stream:
 
     def expect(self, wanted: str | None, timeout: float = 5) -> None:
         """Read lines until one equals `wanted`; None waits for the end of the stream."""
+
         deadline = time.monotonic() + timeout
         seen: list[str | None] = []
         while (left := deadline - time.monotonic()) > 0:
@@ -138,11 +144,14 @@ class Stream:
                 line = self.lines.get(timeout=left)
             except queue.Empty:
                 break
+
             if line == wanted:
                 return
+
             seen.append(line)
             if line is None:
                 break
+
         raise AssertionError(f"{wanted!r} not within {timeout} seconds; read {seen}")
 
     def close(self) -> None:
@@ -200,6 +209,7 @@ def test_close_streams_ends_the_stream(open_stream: Callable[..., Stream]) -> No
     client = Client()
     client.force_login(user)
     stream = open_stream(cookies={"sessionid": client.cookies["sessionid"].value})
+
     publish.close_streams(user=user)
     stream.expect(f"event: {messages.CLOSED_EVENT}")
     stream.expect(None)

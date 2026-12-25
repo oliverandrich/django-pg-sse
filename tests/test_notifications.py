@@ -31,6 +31,7 @@ class NotifyTest(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             notifications.notify(self.user, "New message")
             self.assertFalse(StreamEvent.objects.exists())
+
         payload = self.sent_payload()
         # Empty optional fields stay out of the payload.
         self.assertEqual(set(payload), {"id", "title", "tag", "max_age"})
@@ -44,8 +45,10 @@ class NotifyTest(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             notifications.notify(self.user, "Default")
             notifications.notify(self.user, "Short", max_age=60)
+
         first, second = StreamEvent.objects.order_by("id")
         assert first.expires is not None and second.expires is not None
+
         self.assertAlmostEqual((first.expires - second.expires).total_seconds(), 240, delta=5)
         # The page keeps the id of a shown notification as long as a replay can deliver it.
         self.assertEqual([json.loads(event.data)["max_age"] for event in (first, second)], [300, 60])
@@ -68,6 +71,7 @@ class NotifyTest(TestCase):
                 tag="chat:1",
                 data={"room": 1},
             )
+
         payload = self.sent_payload()
         expected = {
             "title": "New message",
@@ -77,6 +81,7 @@ class NotifyTest(TestCase):
             "tag": "chat:1",
             "data": {"room": 1},
         }
+
         self.assertEqual({key: payload[key] for key in expected}, expected)
 
     def test_refuses_an_anonymous_user_and_an_empty_title(self):
@@ -115,6 +120,7 @@ class ImmediateNotifyTest(TransactionTestCase):
             async_to_sync(notifications.anotify)(self.user, "Also failed", immediate=True)
             notifications.notify(self.user, "Imported")
             raise RuntimeError
+
         sent = StreamEvent.objects.order_by("id").values_list("data", flat=True)
         titles = [json.loads(data)["title"] for data in sent]
         self.assertEqual(titles, ["Import failed", "Also failed"])

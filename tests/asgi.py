@@ -21,6 +21,7 @@ if seconds := os.environ.get("PG_SSE_KEEPALIVE_SECONDS"):
 
 def log_closed(sender: Any, stream: signals.StreamInfo, **kwargs: Any) -> None:  # noqa: ARG001
     """Append the stream's id to PG_SSE_CLOSED_LOG; the test process reads it."""
+
     with open(os.environ["PG_SSE_CLOSED_LOG"], "a") as log:
         log.write(f"{stream.id}\n")
 

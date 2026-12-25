@@ -34,8 +34,10 @@ class PgSseConfig(AppConfig):
             check_middleware,
         ):
             checks.register(check)
+
         # A development database rarely has a pool, so only check --deploy reports it.
         checks.register(check_connection_pool, deploy=True)
+
         if apps.is_installed("django.contrib.auth"):
             from django.contrib.auth.signals import user_logged_out
 

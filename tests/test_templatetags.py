@@ -27,6 +27,7 @@ STATUS = ' data-pg-sse hx-status:2xx="swap:none" hx-status:4xx="swap:none" hx-st
 
 def connect_url(html: str) -> str:
     """The stream URL of the `hx-sse:connect` attribute in `html`."""
+
     match = re.search(r'hx-sse:connect="([^"]*)"', html)
     assert match is not None, html
     return unescape(match.group(1))
@@ -34,6 +35,7 @@ def connect_url(html: str) -> str:
 
 def rendered_position(html: str, *topics: str) -> int | None:
     """The render position in `html`'s stream URL, unsigned for an anonymous reader of `topics`."""
+
     since = parse_qs(urlsplit(connect_url(html)).query)["since"][0]
     return EventIds(Owner(()), list(topics)).unsign_position(since)
 
@@ -131,6 +133,7 @@ class RenderPositionTest(SimpleTestCase):
             return render('{% sse_attrs "public:news" %}'), render('{% sse_attrs "public:news" since=7 %}')
 
         without, given = asyncio.run(in_the_event_loop())
+
         self.assertNotIn("since=", without)
         self.assertEqual(rendered_position(given, "public:news"), 7)
 

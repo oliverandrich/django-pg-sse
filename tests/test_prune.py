@@ -21,6 +21,7 @@ class PruneStreamEventsTest(TestCase):
         recent = make_event(age=timedelta(hours=1))
         call_command("prune_stream_events", stdout=StringIO())
         remaining = set(StreamEvent.objects.values_list("id", flat=True))
+
         self.assertEqual(remaining, {recent.id})
         self.assertNotIn(old.id, remaining)
 

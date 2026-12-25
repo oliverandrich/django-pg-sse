@@ -37,6 +37,7 @@ class SettingsPageTest(SimpleTestCase):
 
     def sections(self, level: str) -> dict[str, str]:
         """The page's sections at `level`, such as "### ", by their heading."""
+
         parts = re.split(rf"^{level}(.+)$", self.page, flags=re.MULTILINE)
         return {heading.strip("` "): body for heading, body in zip(parts[1::2], parts[2::2], strict=True)}
 
@@ -44,6 +45,7 @@ class SettingsPageTest(SimpleTestCase):
         pg_sse = self.sections("## ")["PG_SSE"]
         keys = re.findall(r"^### `(\w+)`$", pg_sse, flags=re.MULTILINE)
         self.assertEqual(sorted(keys), sorted(conf.DEFAULTS))
+
         sections = self.sections("### ")
         for key, default in conf.DEFAULTS.items():
             expected = f"Default: `{default!r}`".replace("'", '"')

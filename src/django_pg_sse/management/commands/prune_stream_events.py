@@ -24,6 +24,7 @@ class Command(BaseCommand):
         # Zero or a negative value puts the cutoff at or after now, and current events go too.
         if not is_positive_int(hours):
             raise CommandError(f"The retention must be a positive number of hours, not {hours!r}.")
+
         deleted, _ = StreamEvent.objects.filter(created__lt=timezone.now() - timedelta(hours=hours)).delete()
         if options["verbosity"] > 0:
             self.stdout.write(f"Deleted {deleted} stream events older than {hours} hours.")

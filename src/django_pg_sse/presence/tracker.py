@@ -56,6 +56,7 @@ class Tracker:
         self.hub = hub
         # The hub stops its tracker before it closes the pool the tracker writes through.
         hub.on_stop.append(self.stop)
+
         # The rows of each tracked stream, for the heartbeat.
         self.streams: dict[str, list[Row]] = {}
         # Streams that closed since the last batch of closes went out.
@@ -72,9 +73,11 @@ class Tracker:
 
     async def join(self, info: StreamInfo) -> None:
         """Track `info`'s presence topics and report the identity on each topic it was absent from."""
+
         topics = sorted({topic for topic in info.topics if _tracked(topic)})
         if not topics:
             return
+
         identity_function = import_string(conf.get("PRESENCE_IDENTITY"))
         # The identity function may read the session, which loads from the database.
         # signals.asend() closes the shared sync thread's connections after this receiver.
@@ -82,20 +85,25 @@ class Tracker:
         # Hub.stop() may have stopped this tracker while the identity function ran.
         if found is None or self.stopped:
             return
+
         identity, meta = found
         rows = [(info.id, topic, identity, meta) for topic in topics]
+
         # Registered first: a cancellation after the commit must still let leave() close the rows.
         self.streams[info.id] = rows
         if self.heartbeat is None or self.heartbeat.done():
             self.heartbeat = asyncio.get_running_loop().create_task(self._beat())
+
         joined, updated = await _write(self.hub.streams, rows)
         await _report(joined, "joined")
         await _report(updated, "updated")
 
     async def leave(self, info: StreamInfo) -> None:
         """Mark `info`'s rows closed; a sweep after the grace period reports the leave."""
+
         if self.streams.pop(info.id, None) is None:
             return
+
         # One batch closes every stream that closed until it runs, such as after a deploy.
         self.closing.add(info.id)
         if self.closer is None or self.closer.done():
@@ -103,12 +111,14 @@ class Tracker:
 
     async def sweep(self) -> None:
         """Delete closed rows past the grace period and expired ones; report identities without rows left."""
+
         limits = [GRACE_SECONDS, EXPIRE_SECONDS]
         async with self.hub.streams.transaction() as tx:
             found = await tx.fetch(_query(f"SELECT DISTINCT topic, identity FROM {{}} WHERE {GONE}"), limits)
             pairs = cast(list[Pair], found)
             if not pairs:
                 return
+
             await _lock(tx, pairs)
             # A sweep that waited for the lock finds the rows another sweep already deleted gone.
             deleted = await tx.fetch(
@@ -116,6 +126,7 @@ class Tracker:
                 [*limits, *_columns(pairs)],
             )
             still_present = await _newest_metas(tx, pairs)
+
         left = {(topic, identity): meta for topic, identity, meta in deleted if (topic, identity) not in still_present}
         await _report(left, "left")
 
@@ -124,12 +135,14 @@ class Tracker:
 
         Hub.stop() calls it before the pool closes. Other workers then report the leaves after the grace period.
         """
+
         self.stopped = True
         tasks = [task for task in (self.heartbeat, self.closer, self.sweeper) if task is not None]
         tasks += self.list_senders.values()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
         streams = [*self.streams, *self.closing]
         self.streams.clear()
         self.closing.clear()
@@ -142,6 +155,7 @@ class Tracker:
 
     def send_list(self, topic: str, send: Callable[[], None]) -> None:
         """Run `send` after PRESENCE_LIST_DELAY, in place of any send still pending for `topic`."""
+
         self.pending_lists[topic] = send
         if topic not in self.list_senders:
             # Outside the request's thread: the task may outlive the request that scheduled it.
@@ -173,6 +187,7 @@ class Tracker:
                 # The rows expire without a heartbeat, and a later sweep reports the leave.
                 logger.warning("Marking closed presence streams failed.", exc_info=True)
                 continue
+
             # One pending sweep covers every close until it runs.
             self.sweep_due = True
             if self.sweeper is None or self.sweeper.done():
@@ -203,6 +218,7 @@ class Tracker:
             [list(self.streams)],
         )
         found = {(stream, topic) for stream, topic in refreshed}
+
         # A crash or another worker's sweep removed the rest; they come back, and their readers join again.
         missing = [row for rows in self.streams.values() for row in rows if (row[0], row[1]) not in found]
         joined, updated = await _write(self.hub.streams, missing)
@@ -222,11 +238,14 @@ async def _write(pool: StreamPool, rows: list[Row]) -> tuple[Changes, Changes]:
 
     Return the identities that had no row on their topic before, and those whose meta changed.
     """
+
     if not rows:
         return {}, {}
+
     pairs = sorted({(topic, identity) for _, topic, identity, _ in rows})
     async with pool.transaction() as tx:
         await _lock(tx, pairs)
+
         # Rows in their grace period count: the identity is still present.
         before = await _newest_metas(tx, pairs)
         streams, topics, identities, metas = (list(column) for column in zip(*rows, strict=True))
@@ -239,6 +258,7 @@ async def _write(pool: StreamPool, rows: list[Row]) -> tuple[Changes, Changes]:
             ),
             [streams, topics, identities, [Jsonb(meta) for meta in metas]],
         )
+
     written = {(topic, identity): meta for _, topic, identity, meta in rows}
     joined = {pair: meta for pair, meta in written.items() if pair not in before}
     # A reader with a new meta, such as a new name, reconnects within the grace period: no join tells the others.
@@ -248,6 +268,7 @@ async def _write(pool: StreamPool, rows: list[Row]) -> tuple[Changes, Changes]:
 
 async def _newest_metas(tx: Transaction, pairs: list[Pair]) -> dict[Pair, dict[str, Any]]:
     """The meta of the newest row of each of `pairs` that has a row not GONE."""
+
     # A GONE row stays until a sweep deletes it, and a stopped worker sweeps nothing.
     rows = await tx.fetch(
         _query(
@@ -283,6 +304,7 @@ async def _report(changes: Changes, kind: Literal["joined", "left", "updated"]) 
     by_topic: dict[str, list[Presence]] = {}
     for (topic, identity), meta in changes.items():
         by_topic.setdefault(topic, []).append(Presence(identity, meta))
+
     for topic, entries in sorted(by_topic.items()):
         named: dict[str, tuple[Presence, ...]] = {"joined": (), "left": (), "updated": ()}
         named[kind] = tuple(entries)
@@ -301,18 +323,22 @@ def present(topic: str) -> list[Presence]:
 
     Expired rows and rows closed past the grace period do not count, even before a sweep deletes them.
     """
+
     gone = RawSQL(GONE, [GRACE_SECONDS, EXPIRE_SECONDS], output_field=BooleanField())
     # The hub's alias: a router could send the read to a standby, which refuses UNLOGGED tables.
     entries = PresenceEntry.objects.using(hub_database().alias).filter(topic=topic).exclude(gone).order_by("id")
+
     readers: dict[str, Presence] = {}
     for identity, meta in entries.values_list("identity", "meta"):
         # The position of the first row, the meta of the newest, such as a new name.
         readers[identity] = Presence(identity, meta)
+
     return list(readers.values())
 
 
 async def apresent(topic: str) -> list[Presence]:
     """present() for async code."""
+
     return await sync_to_async(present)(topic)
 
 
@@ -332,6 +358,7 @@ async def abroadcast_present(
     Without a running hub, such as in a management command, it sends at once.
     Raises the ValueError of broadcast() for invalid arguments before it schedules.
     """
+
     # The delayed send could only log the error.
     _check_arguments(topic, event, latest, max_age)
 
@@ -355,11 +382,13 @@ def _send_and_close(send: Callable[[], None]) -> None:
 
 async def stream_opened_receiver(sender: Any, stream: StreamInfo, **kwargs: Any) -> None:  # noqa: ARG001
     """Connected to stream_opened by the app config."""
+
     await get_tracker().join(stream)
 
 
 async def stream_closed_receiver(sender: Any, stream: StreamInfo, **kwargs: Any) -> None:  # noqa: ARG001
     """Connected to stream_closed by the app config."""
+
     # create=False: the stream may close after its hub stopped, and a new hub would have nothing to close.
     if (hub := get_hub(create=False)) is not None and (tracker := hub.extensions.get(_EXTENSION)) is not None:
         await tracker.leave(stream)
@@ -370,6 +399,7 @@ _EXTENSION = "django_pg_sse.presence"
 
 def get_tracker() -> Tracker:
     """The tracker of the running event loop's hub; it lives as long as the hub."""
+
     hub = get_hub()
     if _EXTENSION not in hub.extensions:
         hub.extensions[_EXTENSION] = Tracker(hub)

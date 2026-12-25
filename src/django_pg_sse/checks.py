@@ -14,23 +14,27 @@ from django_pg_sse import conf
 
 def is_positive_int(value: Any) -> bool:
     """Whether `value` is an int of at least 1, excluding bool."""
+
     # bool is an int subclass, and True would mean one by accident.
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def is_positive_number(value: Any) -> bool:
     """Whether `value` is an int or float above 0, excluding bool."""
+
     return is_non_negative_number(value) and value > 0
 
 
 def is_non_negative_number(value: Any) -> bool:
     """Whether `value` is an int or float of 0 or more, excluding bool."""
+
     return isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
 
 
 # Django passes both arguments by keyword, so they keep their names although the checks ignore them.
 def check_postgresql(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E001: default, the hub's database and the immediate database must be PostgreSQL."""
+
     # LISTEN/NOTIFY and advisory locks exist only in PostgreSQL.
     return [
         Error(
@@ -44,6 +48,7 @@ def check_postgresql(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> 
 
 def check_hub_database(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E005: PG_SSE["DATABASE"] must name an alias in DATABASES."""
+
     alias = conf.get("DATABASE")
     if conf.defined(alias):
         return []
@@ -52,9 +57,11 @@ def check_hub_database(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -
 
 def check_immediate_database(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E008: PG_SSE["IMMEDIATE_DATABASE"] must be None or a second alias in autocommit."""
+
     alias = conf.get("IMMEDIATE_DATABASE")
     if alias is None:
         return []
+
     if not conf.defined(alias):
         problem = "which DATABASES does not define"
     elif alias == DEFAULT_DB_ALIAS:
@@ -67,6 +74,7 @@ def check_immediate_database(app_configs: Sequence[AppConfig] | None, **kwargs: 
         problem = "which turns AUTOCOMMIT off"
     else:
         return []
+
     return [
         Error(
             f'PG_SSE["IMMEDIATE_DATABASE"] names {alias!r}, {problem}.',
@@ -78,17 +86,20 @@ def check_immediate_database(app_configs: Sequence[AppConfig] | None, **kwargs: 
 
 def check_stream_connections(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E002: PG_SSE["STREAM_CONNECTIONS"] must be a positive integer."""
+
     return _positive_int_setting("STREAM_CONNECTIONS", "pg_sse.E002")
 
 
 def check_retention_hours(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E003: PG_SSE["RETENTION_HOURS"] must be a positive integer."""
+
     # Zero or a negative value puts the cutoff at or after now, and pruning deletes current events.
     return _positive_int_setting("RETENTION_HOURS", "pg_sse.E003")
 
 
 def check_query_timeout(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.E004: PG_SSE["QUERY_TIMEOUT"] must be a positive number of seconds."""
+
     value = conf.get("QUERY_TIMEOUT")
     if is_positive_number(value):
         return []
@@ -97,6 +108,7 @@ def check_query_timeout(app_configs: Sequence[AppConfig] | None, **kwargs: Any) 
 
 def check_middleware(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> list[CheckMessage]:  # noqa: ARG001
     """pg_sse.W001: MIDDLEWARE should contain AuthenticationMiddleware or a subclass of it."""
+
     # The stream view and the default CAN_SUBSCRIBE read request.user.
     if apps.is_installed("django.contrib.auth"):
         # Imported here: the middleware imports auth's models, which need the auth app.
@@ -108,8 +120,10 @@ def check_middleware(app_configs: Sequence[AppConfig] | None, **kwargs: Any) -> 
             except ImportError:
                 # Django's own checks report a middleware that cannot be imported.
                 continue
+
             if isinstance(middleware, type) and issubclass(middleware, AuthenticationMiddleware):
                 return []
+
     return [
         Warning(
             "django-pg-sse reads request.user, but MIDDLEWARE has no AuthenticationMiddleware.",
@@ -130,6 +144,7 @@ def check_connection_pool(app_configs: Sequence[AppConfig] | None, **kwargs: Any
     Without a pool, both open a new PostgreSQL connection each time.
     Separate ids let a project behind PgBouncer silence default alone.
     """
+
     return [
         Warning(
             f"The database {alias!r} has no connection pool; under ASGI its connections are not reused.",
@@ -151,6 +166,7 @@ def _has_pool(alias: str) -> bool:
 
 def _pool_check_ids() -> dict[str, str]:
     """The pool warning's id for each defined alias; the first setting naming an alias wins."""
+
     ids: dict[str, str] = {}
     for alias, check_id in (
         (DEFAULT_DB_ALIAS, "pg_sse.W002"),
@@ -159,6 +175,7 @@ def _pool_check_ids() -> dict[str, str]:
     ):
         if conf.defined(alias):
             ids.setdefault(alias, check_id)
+
     return ids
 
 
