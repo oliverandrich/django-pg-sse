@@ -1,0 +1,92 @@
+[project]
+site_name = "django-pg-sse"
+site_url = "https://django-pg-sse.readthedocs.io/en/latest/"
+site_description = "Server-sent events for Django over PostgreSQL LISTEN/NOTIFY."
+site_author = "Oliver Andrich"
+copyright = "2026, Oliver Andrich"
+repo_url = "https://github.com/oliverandrich/django-pg-sse"
+repo_name = "oliverandrich/django-pg-sse"
+edit_uri = "edit/main/docs/"
+# Keeps the addresses of the Sphinx build, such as sending.html.
+use_directory_urls = false
+nav = [
+  { "Home" = "index.md" },
+  { "Guides" = [
+    "getting-started.md",
+    "sending.md",
+    "sending-now.md",
+    "access.md",
+    "replay.md",
+    "notifications.md",
+    "presence.md",
+    "signals.md",
+    "deployment.md",
+  ] },
+  { "Reference" = ["settings.md", "api.md"] },
+  { "Project" = ["design.md", "changelog.md"] },
+]
+
+[project.theme]
+language = "en"
+icon.logo = "lucide/radio-tower"
+icon.repo = "fontawesome/brands/github"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+def_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+# index.md and changelog.md include README.md and CHANGELOG.md.
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+heading_level = 3
+show_root_heading = true
+show_root_full_path = true
+show_source = false
+show_signature_annotations = true
+separate_signature = true
+# mkdocstrings wraps signatures with ruff.
+line_length = 72
+signature_crossrefs = true
+members_order = "source"

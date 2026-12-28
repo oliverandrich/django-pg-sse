@@ -2,70 +2,69 @@
 
 ## Sending events
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.broadcast
-.. autofunction:: django_pg_sse.broadcast_json
-.. autofunction:: django_pg_sse.close_streams
-.. autofunction:: django_pg_sse.abroadcast
-.. autofunction:: django_pg_sse.abroadcast_json
-.. autofunction:: django_pg_sse.aclose_streams
-```
+::: django_pg_sse.broadcast
+
+::: django_pg_sse.broadcast_json
+
+::: django_pg_sse.close_streams
+
+::: django_pg_sse.abroadcast
+
+::: django_pg_sse.abroadcast_json
+
+::: django_pg_sse.aclose_streams
 
 ## Render position
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.stream_position
-.. autofunction:: django_pg_sse.astream_position
-.. autoclass:: django_pg_sse.middleware.StreamPositionMiddleware
-```
+::: django_pg_sse.stream_position
+
+::: django_pg_sse.astream_position
+
+::: django_pg_sse.middleware.StreamPositionMiddleware
 
 ## Browser notifications
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.notify
-.. autofunction:: django_pg_sse.anotify
-.. autofunction:: django_pg_sse.notification_topic
-```
+::: django_pg_sse.notify
+
+::: django_pg_sse.anotify
+
+::: django_pg_sse.notification_topic
 
 ## Template tags
 
 Load them with `{% load pg_sse %}`.
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_attrs
-.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_scripts
-.. autofunction:: django_pg_sse.templatetags.pg_sse.sse_notifications_script
-```
+::: django_pg_sse.templatetags.pg_sse.sse_attrs
+
+::: django_pg_sse.templatetags.pg_sse.sse_scripts
+
+::: django_pg_sse.templatetags.pg_sse.sse_notifications_script
 
 ## Who may read a topic
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.permissions.can_subscribe
-```
+::: django_pg_sse.permissions.can_subscribe
 
 ## Signals
 
-```{eval-rst}
-.. autodata:: django_pg_sse.signals.stream_opened
-   :annotation:
-.. autodata:: django_pg_sse.signals.stream_closed
-   :annotation:
-.. autoclass:: django_pg_sse.signals.StreamInfo
-   :members:
-```
+::: django_pg_sse.signals.stream_opened
+
+::: django_pg_sse.signals.stream_closed
+
+::: django_pg_sse.signals.StreamInfo
 
 ## Presence
 
-```{eval-rst}
-.. autoclass:: django_pg_sse.presence.Presence
-   :members:
-.. autofunction:: django_pg_sse.presence.tracker.present
-.. autofunction:: django_pg_sse.presence.tracker.apresent
-.. autofunction:: django_pg_sse.presence.tracker.abroadcast_present
-.. autodata:: django_pg_sse.presence.presence_changed
-   :annotation:
-.. autofunction:: django_pg_sse.presence.user_identity
-```
+::: django_pg_sse.presence.Presence
+
+::: django_pg_sse.presence.tracker.present
+
+::: django_pg_sse.presence.tracker.apresent
+
+::: django_pg_sse.presence.tracker.abroadcast_present
+
+::: django_pg_sse.presence.presence_changed
+
+::: django_pg_sse.presence.user_identity
 
 ## Settings
 
@@ -73,17 +72,23 @@ Load them with `{% load pg_sse %}`.
 
 ## System checks
 
-```{eval-rst}
-.. autofunction:: django_pg_sse.checks.check_postgresql
-.. autofunction:: django_pg_sse.checks.check_stream_connections
-.. autofunction:: django_pg_sse.checks.check_retention_hours
-.. autofunction:: django_pg_sse.checks.check_query_timeout
-.. autofunction:: django_pg_sse.checks.check_hub_database
-.. autofunction:: django_pg_sse.checks.check_middleware
-.. autofunction:: django_pg_sse.checks.check_connection_pool
-.. autofunction:: django_pg_sse.presence.checks.check_presence_topics
-.. autofunction:: django_pg_sse.presence.checks.check_presence_identity
-```
+::: django_pg_sse.checks.check_postgresql
+
+::: django_pg_sse.checks.check_stream_connections
+
+::: django_pg_sse.checks.check_retention_hours
+
+::: django_pg_sse.checks.check_query_timeout
+
+::: django_pg_sse.checks.check_hub_database
+
+::: django_pg_sse.checks.check_middleware
+
+::: django_pg_sse.checks.check_connection_pool
+
+::: django_pg_sse.presence.checks.check_presence_topics
+
+::: django_pg_sse.presence.checks.check_presence_identity
 
 ## Management command
 

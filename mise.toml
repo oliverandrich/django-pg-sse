@@ -54,19 +54,16 @@ description = "Run the full Python/Django matrix via tox"
 run = "uvx --with tox-uv --with 'tox-gh-actions>=3.5.1' tox"
 
 [tasks."build-docs"]
-description = "Build the docs, failing on any Sphinx warning"
-dir = "{{ config_root }}/docs"
-# autodoc imports the package, so the build environment installs it from the checkout.
-run = "uvx --with-requirements requirements.txt --with-editable .. --from sphinx sphinx-build -b html -W -E -a . _build/html"
+description = "Build the docs into site/, failing on any warning"
+run = "uv run --locked --only-group docs zensical build --clean --strict"
 
 [tasks."serve-docs"]
 description = "Serve the docs locally and rebuild them on change"
-dir = "{{ config_root }}/docs"
-run = "uvx --with-requirements requirements.txt --with-editable .. --from sphinx-autobuild sphinx-autobuild --watch ../src --watch ../README.md --watch ../CHANGELOG.md . _build/html"
+run = "uv run --locked --only-group docs zensical serve"
 
 [tasks.clean]
 description = "Remove caches, build artefacts, coverage"
 run = '''
-rm -rf htmlcov/ .coverage .coverage.* .pytest_cache/ .ruff_cache/ dist/ build/ .tox/ src/*.egg-info
+rm -rf site/ .cache/ htmlcov/ .coverage .coverage.* .pytest_cache/ .ruff_cache/ dist/ build/ .tox/ src/*.egg-info
 find . -type d -name __pycache__ -prune -exec rm -rf {} +
 '''

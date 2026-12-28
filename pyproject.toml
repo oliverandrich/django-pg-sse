@@ -59,6 +59,14 @@ server = [
     "granian>=2.8.10",
     "uvicorn>=0.58.0",
 ]
+# mise run build-docs and Read the Docs install only this group.
+docs = [
+    # Exact, because Zensical is in beta. Dependabot proposes updates.
+    "zensical==0.1.8",
+    "mkdocstrings-python>=2.0.12",
+    # Wraps the signatures of the API reference.
+    "ruff>=0.17.6",
+]
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
