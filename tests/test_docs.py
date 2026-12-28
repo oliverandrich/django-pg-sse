@@ -3,7 +3,6 @@ import importlib
 import inspect
 import pkgutil
 import re
-from itertools import pairwise
 from pathlib import Path
 
 from django.test import SimpleTestCase
@@ -37,7 +36,7 @@ class DocstringTest(SimpleTestCase):
             tree = ast.parse(inspect.getsource(module))
             bodies = [tree.body, *(node.body for node in tree.body if isinstance(node, ast.ClassDef))]
             for body in bodies:
-                for node, following in pairwise([*body, None]):
+                for node, following in zip(body, [*body[1:], None], strict=True):
                     if not self.is_documented_attribute(node):
                         continue
 
