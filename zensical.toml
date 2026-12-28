@@ -9,6 +9,8 @@ repo_name = "oliverandrich/django-pg-sse"
 edit_uri = "edit/main/docs/"
 # Keeps the addresses of the Sphinx build, such as sending.html.
 use_directory_urls = false
+# docs/index.md and docs/changelog.md include these files, which lie outside docs/.
+watch = ["README.md", "CHANGELOG.md"]
 nav = [
   { "Home" = "index.md" },
   { "Guides" = [
