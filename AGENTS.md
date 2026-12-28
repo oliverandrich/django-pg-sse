@@ -169,15 +169,17 @@ pre-commit and CI run the locked one, and editor extensions find it in `.venv`.
 
 ## Docs
 
-`docs/` builds with Sphinx, MyST and furo on Read the Docs.
-`docs/index.md` includes the README and groups the pages into Guides, Reference and Project.
-A Home entry above the groups links to the start page.
+`docs/` builds with [Zensical](https://zensical.org) on Read the Docs.
+`nav` in `zensical.toml` groups the pages into Guides, Reference and Project; add a new page there.
+`docs/index.md` includes the README.
 The README stays a short entry: features, quickstart, links. Details belong in a guide.
 Its links point to Read the Docs, so they work on GitHub and PyPI.
 `docs/changelog.md` includes CHANGELOG.md.
-`docs/api.md` lists the public API for autodoc; add a new public name there.
+`docs/api.md` lists the public API for mkdocstrings; add a new public name there.
+mkdocstrings reads the source without importing it.
+Document an attribute with a string below it, since mkdocstrings ignores `#:` comments.
 `docs/settings.md` lists every `PG_SSE` key; `tests/test_docs.py` fails when one is missing.
-`mise run build-docs` builds with `-W`, as the CI job does.
+`mise run build-docs` builds with `--strict`, as the CI job does.
 `mise run serve-docs` rebuilds on change.
 `tests/test_docs.py` fails when a module or an exported name lacks a docstring.
 

@@ -1,3 +1,4 @@
+import ast
 import importlib
 import inspect
 import pkgutil
@@ -28,6 +29,26 @@ class DocstringTest(SimpleTestCase):
         public += [getattr(django_pg_sse.presence, name) for name in django_pg_sse.presence.__all__]
         missing = [item.__name__ for item in public if not inspect.getdoc(item)]
         self.assertEqual(missing, [])
+
+    def test_every_documented_attribute_has_a_docstring(self):
+        # mkdocstrings reads the string below an attribute and ignores `#:` comments.
+        for module in (signals, django_pg_sse.presence):
+            tree = ast.parse(inspect.getsource(module))
+            bodies = [tree.body, *(node.body for node in tree.body if isinstance(node, ast.ClassDef))]
+            for body in bodies:
+                for node, following in zip(body, [*body[1:], None], strict=True):
+                    if not self.is_documented_attribute(node):
+                        continue
+
+                    with self.subTest(module=module.__name__, line=node.lineno):
+                        self.assertIsInstance(following, ast.Expr)
+
+    def is_documented_attribute(self, node: ast.stmt) -> bool:
+        """Whether `node` is a field of a dataclass or a signal, which docs/api.md lists."""
+
+        if isinstance(node, ast.AnnAssign):
+            return True
+        return isinstance(node, ast.Assign) and ast.unparse(node.value) == "Signal()"
 
 
 class SettingsPageTest(SimpleTestCase):

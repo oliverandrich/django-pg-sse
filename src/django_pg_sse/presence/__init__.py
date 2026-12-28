@@ -16,16 +16,17 @@ __all__ = ["Presence", "abroadcast_present", "apresent", "presence_changed", "pr
 class Presence:
     """One reader of a topic, however many tabs it has open."""
 
-    #: The first value PRESENCE_IDENTITY returned, such as "user:7".
     identity: str
-    #: The second value PRESENCE_IDENTITY returned, such as {"name": "ada"}.
+    """The first value PRESENCE_IDENTITY returned, such as "user:7"."""
     meta: dict[str, Any] = field(default_factory=dict)
+    """The second value PRESENCE_IDENTITY returned, such as {"name": "ada"}."""
 
 
-#: Sent with sender=Presence, topic, joined, left and updated, in the worker that saw the change.
-#: Each is a tuple of Presence, and only one of them is not empty.
-#: updated holds readers who opened a stream with a new meta, such as a new name.
 presence_changed = Signal()
+"""Sent with sender=Presence, topic, joined, left and updated, in the worker that saw the change.
+Each is a tuple of Presence, and only one of them is not empty.
+updated holds readers who opened a stream with a new meta, such as a new name.
+"""
 
 
 def user_identity(request: HttpRequest) -> tuple[str, dict[str, Any]] | None:
